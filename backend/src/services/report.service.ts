@@ -107,17 +107,43 @@ export class ReportService {
     };
   }
 
-  async creditReport(shopId: string) {
-    const customers = await prisma.customer.findMany({
-      where: { shopId, isArchived: false, outstandingBalance: { gt: 0 } },
-      orderBy: { outstandingBalance: 'desc' },
-    });
+  async creditReport(shopId: string, period?: ReportPeriod, from?: string, to?: string) {
+    // Without a period the report keeps its original "current balance" meaning.
+    if (!period) {
+      const customers = await prisma.customer.findMany({
+        where: { shopId, isArchived: false, outstandingBalance: { gt: 0 } },
+        orderBy: { outstandingBalance: 'desc' },
+      });
+      const totalOutstanding = customers.reduce((s, c) => s + c.outstandingBalance, 0);
+      return {
+        summary: { asOf: null, totalOutstanding, customersWithDebt: customers.length },
+        data: customers,
+      };
+    }
 
-    const totalOutstanding = customers.reduce((s, c) => s + c.outstandingBalance, 0);
+    const { to: asOf } = resolveReportRange(period, from, to);
+    const customers = await prisma.customer.findMany({
+      where: { shopId, isArchived: false },
+      select: { id: true, name: true, phone: true, outstandingBalance: true },
+    });
+    const entries = await prisma.creditLedgerEntry.findMany({
+      where: { customer: { shopId, isArchived: false }, createdAt: { lte: asOf } },
+      orderBy: { createdAt: 'desc' },
+      select: { customerId: true, balanceAfter: true },
+    });
+    const latest = new Map<string, number>();
+    for (const entry of entries) {
+      if (!latest.has(entry.customerId)) latest.set(entry.customerId, entry.balanceAfter);
+    }
+    const data = customers
+      .map((c) => ({ ...c, outstandingBalance: latest.get(c.id) ?? 0 }))
+      .filter((c) => c.outstandingBalance > 0)
+      .sort((a, b) => b.outstandingBalance - a.outstandingBalance);
+    const totalOutstanding = data.reduce((s, c) => s + c.outstandingBalance, 0);
 
     return {
-      summary: { totalOutstanding, customersWithDebt: customers.length },
-      data: customers,
+      summary: { asOf: asOf.toISOString(), totalOutstanding, customersWithDebt: data.length },
+      data,
     };
   }
 

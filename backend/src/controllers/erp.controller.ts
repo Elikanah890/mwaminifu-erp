@@ -386,7 +386,11 @@ export class AnalyticsController {
 
   async inventory(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await analyticsService.inventory(req.params.shopId);
+      const period = isReportPeriod(req.query.period) ? req.query.period : undefined;
+      const asOf = period
+        ? resolveReportRange(period, req.query.from as string, req.query.to as string).to
+        : undefined;
+      const data = await analyticsService.inventory(req.params.shopId, asOf);
       if (req.query.format === 'csv') {
         const rows = data.perProduct.map((p) => ({
           Product: p.name,
@@ -430,7 +434,11 @@ export class AnalyticsController {
 
   async valuation(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await analyticsService.valuation(req.params.shopId);
+      const period = isReportPeriod(req.query.period) ? req.query.period : undefined;
+      const asOf = period
+        ? resolveReportRange(period, req.query.from as string, req.query.to as string).to
+        : undefined;
+      const data = await analyticsService.valuation(req.params.shopId, asOf);
       if (req.query.format === 'csv') {
         const rows = [
           ...data.assets.map((a) => ({ Category: 'Asset', Item: a.label, Amount: a.amount })),

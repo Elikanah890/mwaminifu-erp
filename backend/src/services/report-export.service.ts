@@ -1,5 +1,5 @@
 import { reportService } from './report.service';
-import type { ReportPeriod } from '../utils/report-period';
+import { resolveReportRange, type ReportPeriod } from '../utils/report-period';
 import { analyticsService } from './analytics.service';
 import prisma from '../config/database';
 import ExcelJS from 'exceljs';
@@ -68,6 +68,7 @@ function flattenRow(values: Record<string, unknown>): Record<string, unknown> {
 }
 
 async function buildReport(shopId: string, type: ReportType, period: ReportPeriod = 'month', from?: string, to?: string): Promise<FlatReport> {
+  const asOf = resolveReportRange(period, from, to).to;
   switch (type) {
     case 'sales': {
       const r = await reportService.salesReport(shopId, period, from, to);
@@ -88,18 +89,19 @@ async function buildReport(shopId: string, type: ReportType, period: ReportPerio
       };
     }
     case 'inventory': {
-      const r = await reportService.inventoryValuation(shopId);
-      const rows = (r.data || []).map((p) => ({
+      const r = await analyticsService.inventory(shopId, asOf);
+      const rows = (r.perProduct || []).map((p) => ({
         Name: p.name ?? '',
         SKU: p.sku ?? '',
+        Category: p.category ?? '',
         'Cost Price': asNumber(p.costPrice),
         'Selling Price': asNumber(p.sellingPrice),
-        'Stock Quantity': asNumber(p.stockQuantity),
-        'Stock Value': asNumber(p.costPrice) * asNumber(p.stockQuantity),
+        'Stock Quantity': asNumber(p.stock),
+        'Stock Value': asNumber(p.value),
       }));
       return {
         title: 'Inventory Valuation',
-        columns: ['Name', 'SKU', 'Cost Price', 'Selling Price', 'Stock Quantity', 'Stock Value'],
+        columns: ['Name', 'SKU', 'Category', 'Cost Price', 'Selling Price', 'Stock Quantity', 'Stock Value'],
         rows: rows.map(flattenRow),
       };
     }
@@ -131,7 +133,7 @@ async function buildReport(shopId: string, type: ReportType, period: ReportPerio
       };
     }
     case 'credit': {
-      const r = await reportService.creditReport(shopId);
+      const r = await reportService.creditReport(shopId, period, from, to);
       const rows = (r.data || []).map((c) => ({
         Customer: c.name ?? '',
         Phone: c.phone ?? '',
@@ -252,7 +254,7 @@ async function buildReport(shopId: string, type: ReportType, period: ReportPerio
       };
     }
     case 'valuation': {
-      const v = await analyticsService.valuation(shopId);
+      const v = await analyticsService.valuation(shopId, asOf);
       return {
         title: 'Business Valuation Report',
         columns: ['Category', 'Item', 'Amount'],

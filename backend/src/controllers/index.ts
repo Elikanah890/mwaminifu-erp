@@ -7,6 +7,7 @@ import { customerService } from '../services/customer.service';
 import { expenseService } from '../services/expense.service';
 import { loanService } from '../services/loan.service';
 import { reportService } from '../services/report.service';
+import { isReportPeriod, resolveReportRange } from '../utils/report-period';
 import type { ReportPeriod } from '../utils/report-period';
 import { reportExportService } from '../services/report-export.service';
 import { syncService } from '../services/sync.service';
@@ -591,7 +592,8 @@ export class ReportController {
 
   async credit(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await reportService.creditReport(req.params.shopId);
+      const period = isReportPeriod(req.query.period) ? req.query.period : undefined;
+      const data = await reportService.creditReport(req.params.shopId, period, req.query.from as string, req.query.to as string);
       res.json({ success: true, data, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }

@@ -5,7 +5,7 @@ import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { usePermissions } from '@/lib/context/PermissionsContext';
-import { CreditReport } from '@/lib/types';
+import { CreditReport, ReportPeriod } from '@/lib/types';
 import { formatCurrency, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import AccessDenied from '@/components/AccessDenied';
@@ -13,6 +13,7 @@ import { SkeletonCard, SkeletonTable, EmptyState } from '@/components/Spinner';
 import StatsCard from '@/components/StatsCard';
 import { Stagger, StaggerItem, Reveal } from '@/components/motion';
 import { useToast } from '@/components/Toast';
+import PeriodSelector from '@/components/PeriodSelector';
 import { Wallet, Users } from 'lucide-react';
 
 export default function EmployeeCreditReportPage() {
@@ -22,16 +23,26 @@ export default function EmployeeCreditReportPage() {
   const { toast } = useToast();
   const [data, setData] = useState<CreditReport | null>(null);
   const [loading, setLoading] = useState(true);
+  const [period, setPeriod] = useState<ReportPeriod>('today');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
 
   useEffect(() => {
     if (!activeShopId || !can('reports:credit')) return;
+    let cancelled = false;
     setLoading(true);
-    apiClient.get<CreditReport>(`/shops/${activeShopId}/reports/credit`)
-      .then((res) => setData(res.data ?? null))
-      .catch((err) => toast(errorMessage(err), 'error'))
-      .finally(() => setLoading(false));
+    const q = new URLSearchParams({ period });
+    if (period === 'custom') {
+      if (from) q.set('from', from);
+      if (to) q.set('to', to);
+    }
+    apiClient.get<CreditReport>(`/shops/${activeShopId}/reports/credit?${q.toString()}`)
+      .then((res) => { if (!cancelled) setData(res.data ?? null); })
+      .catch((err) => { if (!cancelled) toast(errorMessage(err), 'error'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeShopId, can]);
+  }, [activeShopId, can, period, from, to]);
 
   if (permsLoading) return <PageWrapper title={t('creditReport')}><SkeletonTable rows={6} /></PageWrapper>;
   if (!can('reports:credit')) return <PageWrapper title={t('creditReport')}><AccessDenied /></PageWrapper>;
@@ -39,6 +50,8 @@ export default function EmployeeCreditReportPage() {
 
   return (
     <PageWrapper title={t('creditReport')} description={t('creditReportDesc')} breadcrumb={[t('employeePortal'), t('reports'), t('creditReport')]}>
+      <PeriodSelector period={period} onChange={setPeriod} from={from} to={to} onFrom={setFrom} onTo={setTo} />
+
       <Stagger className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
         <StaggerItem><StatsCard title={t('outstandingCredit')} value={formatCurrency(data?.summary.totalOutstanding ?? 0)} tone="red" icon={<Wallet size={20} />} /></StaggerItem>
         <StaggerItem><StatsCard title={t('customersWithDebt')} value={String(data?.summary.customersWithDebt ?? 0)} tone="gold" icon={<Users size={20} />} /></StaggerItem>

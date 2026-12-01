@@ -128,19 +128,47 @@ export class AnalyticsService {
     };
   }
 
-  async inventory(shopId: string) {
+  /** Base-unit stock change recorded after `asOf`, per product. */
+  private async stockDeltaAfter(shopId: string, asOf: Date) {
+    const rows = await prisma.stockMovement.groupBy({
+      by: ['productId'],
+      where: { shopId, createdAt: { gt: asOf } },
+      _sum: { quantity: true },
+    });
+    return new Map<string, number>(rows.map((r) => [r.productId, r._sum.quantity || 0]));
+  }
+
+  /** Credit receivable reconstructed from the credit ledger up to `asOf`. */
+  private async creditReceivableAsOf(shopId: string, asOf: Date) {
+    const entries = await prisma.creditLedgerEntry.findMany({
+      where: { customer: { shopId, isArchived: false }, createdAt: { lte: asOf } },
+      orderBy: { createdAt: 'desc' },
+      select: { customerId: true, balanceAfter: true },
+    });
+    const latest = new Map<string, number>();
+    for (const entry of entries) {
+      if (!latest.has(entry.customerId)) latest.set(entry.customerId, entry.balanceAfter);
+    }
+    return [...latest.values()].reduce((sum, value) => sum + Math.max(0, value), 0);
+  }
+
+  async inventory(shopId: string, asOf?: Date) {
     const products = await prisma.product.findMany({
       where: { shopId, isActive: true },
       include: { category: { select: { name: true } } },
       orderBy: { name: 'asc' },
     });
 
-    const totalValue = products.reduce((s, p) => s + p.costPrice * p.stockQuantity, 0);
-    const totalRetailValue = products.reduce((s, p) => s + p.sellingPrice * p.stockQuantity, 0);
-    const totalItems = products.reduce((s, p) => s + p.stockQuantity, 0);
+    const delta = asOf ? await this.stockDeltaAfter(shopId, asOf) : null;
+    const stockOf = (p: { id: string; stockQuantity: number }) =>
+      Math.max(0, p.stockQuantity - (delta?.get(p.id) || 0));
 
-    const lowStock = products.filter((p) => p.stockQuantity > 0 && p.stockQuantity <= p.reorderLevel);
-    const outOfStock = products.filter((p) => p.stockQuantity <= 0);
+    const totalValue = products.reduce((s, p) => s + p.costPrice * stockOf(p), 0);
+    const totalRetailValue = products.reduce((s, p) => s + p.sellingPrice * stockOf(p), 0);
+    const totalItems = products.reduce((s, p) => s + stockOf(p), 0);
+
+    const lowStock = products.filter((p) => stockOf(p) > 0 && stockOf(p) <= p.reorderLevel);
+    const outOfStock = products.filter((p) => stockOf(p) <= 0);
 
     const perProduct = products
       .map((p) => ({
@@ -148,12 +176,12 @@ export class AnalyticsService {
         name: p.name,
         sku: p.sku,
         category: p.category?.name ?? 'Uncategorized',
-        stock: p.stockQuantity,
+        stock: stockOf(p),
         costPrice: p.costPrice,
         sellingPrice: p.sellingPrice,
         reorderLevel: p.reorderLevel,
-        value: p.costPrice * p.stockQuantity,
-        status: p.stockQuantity <= 0 ? 'OUT' : p.stockQuantity <= p.reorderLevel ? 'LOW' : 'GOOD',
+        value: p.costPrice * stockOf(p),
+        status: stockOf(p) <= 0 ? 'OUT' : stockOf(p) <= p.reorderLevel ? 'LOW' : 'GOOD',
       }))
       .sort((a, b) => b.value - a.value);
 
@@ -168,6 +196,7 @@ export class AnalyticsService {
 
     return {
       summary: {
+        asOf: asOf ? asOf.toISOString() : null,
         totalProducts: products.length,
         totalItems,
         totalValue,
@@ -259,20 +288,59 @@ export class AnalyticsService {
     };
   }
 
-  async valuation(shopId: string) {
-    const [products, cashIn, credit, loans, purchases] = await Promise.all([
-      prisma.product.findMany({ where: { shopId, isActive: true }, select: { costPrice: true, stockQuantity: true } }),
-      prisma.cashTransaction.aggregate({ where: { shopId }, _sum: { amount: true } }),
-      prisma.customer.aggregate({ where: { shopId, isArchived: false }, _sum: { outstandingBalance: true } }),
-      prisma.loan.aggregate({ where: { shopId, status: 'ACTIVE' }, _sum: { remainingBalance: true } }),
-      prisma.purchase.findMany({ where: { shopId, deletedAt: null, paymentStatus: { in: ['UNPAID', 'PARTIAL'] }, status: { not: 'CANCELLED' } }, select: { total: true, amountPaid: true, returnedValue: true } }),
+  async valuation(shopId: string, asOf?: Date) {
+    const products = await prisma.product.findMany({
+      where: { shopId, isActive: true },
+      select: { id: true, costPrice: true, stockQuantity: true },
+    });
+    const delta = asOf ? await this.stockDeltaAfter(shopId, asOf) : null;
+    const stockValue = products.reduce(
+      (sum, p) => sum + p.costPrice * Math.max(0, p.stockQuantity - (delta?.get(p.id) || 0)),
+      0
+    );
+
+    const [cashIn, creditReceivable, loansOutstanding, purchases] = await Promise.all([
+      prisma.cashTransaction.aggregate({
+        where: { shopId, ...(asOf ? { createdAt: { lte: asOf } } : {}) },
+        _sum: { amount: true },
+      }),
+      asOf
+        ? this.creditReceivableAsOf(shopId, asOf)
+        : prisma.customer
+            .aggregate({ where: { shopId, isArchived: false }, _sum: { outstandingBalance: true } })
+            .then((r) => r._sum.outstandingBalance || 0),
+      asOf
+        ? prisma.loan
+            .findMany({
+              where: { shopId, deletedAt: null, createdAt: { lte: asOf } },
+              select: {
+                amount: true,
+                repayments: { where: { repaymentDate: { lte: asOf } }, select: { amount: true } },
+              },
+            })
+            .then((loans) =>
+              loans.reduce(
+                (sum, loan) =>
+                  sum + Math.max(0, loan.amount - loan.repayments.reduce((s, r) => s + r.amount, 0)),
+                0
+              )
+            )
+        : prisma.loan
+            .aggregate({ where: { shopId, status: 'ACTIVE' }, _sum: { remainingBalance: true } })
+            .then((r) => r._sum.remainingBalance || 0),
+      // Payment dates are not stored for non-cash supplier payments, so supplier
+      // payables always reflect current recorded balances (flagged in the UI).
+      prisma.purchase.findMany({
+        where: { shopId, deletedAt: null, paymentStatus: { in: ['UNPAID', 'PARTIAL'] }, status: { not: 'CANCELLED' } },
+        select: { total: true, amountPaid: true, returnedValue: true },
+      }),
     ]);
 
-    const stockValue = products.reduce((s, p) => s + p.costPrice * p.stockQuantity, 0);
     const cashBalance = cashIn._sum.amount || 0;
-    const creditReceivable = credit._sum.outstandingBalance || 0;
-    const loansOutstanding = loans._sum.remainingBalance || 0;
-    const supplierPayables = purchases.reduce((s, p) => s + Math.max(0, p.total - p.amountPaid - (p.returnedValue || 0)), 0);
+    const supplierPayables = purchases.reduce(
+      (s, p) => s + Math.max(0, p.total - p.amountPaid - (p.returnedValue || 0)),
+      0
+    );
 
     const totalAssets = stockValue + Math.max(0, cashBalance) + creditReceivable;
     const totalLiabilities = loansOutstanding + supplierPayables;
@@ -280,6 +348,8 @@ export class AnalyticsService {
 
     return {
       summary: {
+        asOf: asOf ? asOf.toISOString() : null,
+        payablesAreCurrent: Boolean(asOf),
         stockValue,
         cashBalance,
         creditReceivable,

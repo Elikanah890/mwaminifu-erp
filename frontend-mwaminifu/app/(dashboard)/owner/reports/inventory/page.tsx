@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { InventoryAnalytics } from '@/lib/types';
+import { InventoryAnalytics, ReportPeriod } from '@/lib/types';
 import { formatCurrency, formatNumber, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import ChartWrapper from '@/components/ChartWrapper';
@@ -13,6 +13,7 @@ import { Stagger, StaggerItem, Reveal } from '@/components/motion';
 import StatsCard from '@/components/StatsCard';
 import { Pill } from '@/components/StatusBadge';
 import { useToast } from '@/components/Toast';
+import PeriodSelector from '@/components/PeriodSelector';
 import { Boxes, Package, AlertTriangle, PackageX, TrendingUp, Download, FileText } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
@@ -23,26 +24,43 @@ export default function InventoryReportPage() {
   const isEmployee = apiClient.getUser()?.role === 'EMPLOYEE';
   const [data, setData] = useState<InventoryAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [period, setPeriod] = useState<ReportPeriod>('today');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
 
   useEffect(() => {
     if (!activeShopId) return;
     let cancelled = false;
     setLoading(true);
-    apiClient.get<InventoryAnalytics>(`/shops/${activeShopId}/analytics/inventory`)
+    const q = new URLSearchParams({ period });
+    if (period === 'custom') {
+      if (from) q.set('from', from);
+      if (to) q.set('to', to);
+    }
+    apiClient.get<InventoryAnalytics>(`/shops/${activeShopId}/analytics/inventory?${q.toString()}`)
       .then((res) => { if (!cancelled) setData(res.data ?? null); })
       .catch((err) => { if (!cancelled) toast(errorMessage(err), 'error'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [activeShopId]);
+  }, [activeShopId, period, from, to]);
+
+  const rangeParams = () => {
+    const q = new URLSearchParams({ period });
+    if (period === 'custom') {
+      if (from) q.set('from', from);
+      if (to) q.set('to', to);
+    }
+    return q.toString();
+  };
 
   const exportCsv = () => {
     if (!activeShopId) return;
-    apiClient.download(`/shops/${activeShopId}/analytics/inventory?format=csv`, 'inventory-analysis.csv');
+    apiClient.download(`/shops/${activeShopId}/analytics/inventory?${rangeParams()}&format=csv`, 'inventory-analysis.csv');
   };
 
   const exportPdf = () => {
     if (!activeShopId) return;
-    apiClient.download(`/shops/${activeShopId}/reports/inventory/export?format=pdf`, 'inventory-report.pdf');
+    apiClient.download(`/shops/${activeShopId}/reports/inventory/export?${rangeParams()}&format=pdf`, 'inventory-report.pdf');
   };
 
   if (shopLoading) return <PageWrapper title={t('inventory')}><SkeletonCard rows={5} /></PageWrapper>;
@@ -51,6 +69,8 @@ export default function InventoryReportPage() {
 
   return (
     <PageWrapper title={t('inventory')} description={t('inventoryOverview')} breadcrumb={[isEmployee ? t('employeePortal') : t('businessOwner'), t('reports'), t('inventory')]}>
+      <PeriodSelector period={period} onChange={setPeriod} from={from} to={to} onFrom={setFrom} onTo={setTo} />
+
       <div className="flex justify-end gap-2 mb-6">
         <button onClick={exportCsv} className="btn-outline inline-flex items-center gap-2 text-sm"><Download size={16} /> {t('csvExport')}</button>
         <button onClick={exportPdf} className="btn-outline inline-flex items-center gap-2 text-sm"><FileText size={16} /> {t('pdfExport')}</button>
