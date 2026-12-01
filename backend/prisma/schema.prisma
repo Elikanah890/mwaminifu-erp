@@ -186,6 +186,7 @@ model Shop {
   recurringExpenses   RecurringExpense[]
   suppliers           Supplier[]
   purchases           Purchase[]
+  supplierReturns     SupplierReturn[]
   stockMovements      StockMovement[]
   cashTransactions    CashTransaction[]
   auditLogs           AuditLog[]
@@ -857,6 +858,7 @@ model Supplier {
   notes     String?
   products  Product[]  @relation("ProductSupplier")
   purchases Purchase[]
+  returns   SupplierReturn[]
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   deletedAt DateTime?
@@ -879,6 +881,7 @@ model Purchase {
   discount      Float     @default(0)
   total         Float     @default(0)
   amountPaid    Float     @default(0)
+  returnedValue Float     @default(0)
   status        String    @default("DRAFT") // DRAFT, ORDERED, PARTIALLY_RECEIVED, RECEIVED, CANCELLED
   paymentStatus String    @default("UNPAID") // UNPAID, PARTIAL, PAID
   dueDate       DateTime?
@@ -891,8 +894,36 @@ model Purchase {
 
   @@index([shopId])
   @@index([supplierId])
+  returns       SupplierReturn[]
+
   @@index([status])
   @@index([date])
+}
+
+model SupplierReturn {
+  id           String    @id @default(cuid())
+  shopId       String
+  shop         Shop      @relation(fields: [shopId], references: [id])
+  purchaseId   String
+  purchase     Purchase  @relation(fields: [purchaseId], references: [id])
+  supplierId   String?
+  supplier     Supplier? @relation(fields: [supplierId], references: [id])
+  reference    String    @unique
+  reason       String
+  items        Json      @default("[]")
+  totalValue   Float     @default(0)
+  creditAmount Float     @default(0)
+  refundStatus   String    @default("NONE") // NONE, PENDING, SETTLED
+  settledAt      DateTime?
+  settledBy      String?
+  settlementNote String?
+  createdBy      String?
+  createdAt      DateTime  @default(now())
+
+  @@index([shopId])
+  @@index([purchaseId])
+  @@index([supplierId])
+  @@index([createdAt])
 }
 
 model StockMovement {

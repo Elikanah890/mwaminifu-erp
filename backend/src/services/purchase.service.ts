@@ -1,4 +1,10 @@
 import prisma from '../config/database';
+import {
+  CANCELLED_PURCHASE_STATUS,
+  activePurchaseWhere,
+  cancellationBlockReason,
+  purchaseOutstandingBalance,
+} from '../utils/purchase-rules';
 import { Prisma } from '@prisma/client';
 import { auditService } from './audit.service';
 
@@ -12,6 +18,7 @@ export type PurchaseItem = {
   tax?: number;
   discount?: number;
   receivedQuantity?: number;
+  returnedQuantity?: number;
 };
 
 export class PurchaseService {
@@ -256,6 +263,9 @@ export class PurchaseService {
     if (!purchase) {
       throw { status: 404, code: 'NOT_FOUND', message: 'Purchase not found' };
     }
+    if (purchase.status === CANCELLED_PURCHASE_STATUS) {
+      throw { status: 422, code: 'BUSINESS_RULE_VIOLATION', message: 'Cannot record a payment on a cancelled purchase' };
+    }
     if (purchase.paymentStatus === 'PAID') {
       throw { status: 422, code: 'BUSINESS_RULE_VIOLATION', message: 'Purchase already fully paid' };
     }
@@ -297,19 +307,38 @@ export class PurchaseService {
     return updated;
   }
 
-  async cancelPurchase(purchaseId: string, userId: string) {
+  async cancelPurchase(purchaseId: string, userId: string, data: { reason?: string } = {}) {
     const purchase = await prisma.purchase.findUnique({ where: { id: purchaseId } });
-    if (!purchase) {
+    if (!purchase || purchase.deletedAt) {
       throw { status: 404, code: 'NOT_FOUND', message: 'Purchase not found' };
     }
-    if (purchase.status === 'RECEIVED' || purchase.status === 'PARTIALLY_RECEIVED') {
-      throw { status: 422, code: 'BUSINESS_RULE_VIOLATION', message: 'Cannot cancel a received purchase. Create a purchase return instead.' };
+
+    const blocked = cancellationBlockReason(purchase);
+    if (blocked) {
+      throw { status: 422, code: 'BUSINESS_RULE_VIOLATION', message: blocked };
     }
 
-    const updated = await prisma.purchase.update({
-      where: { id: purchaseId },
-      data: { status: 'CANCELLED' },
+    // Atomic guard: only an unreceived, unpaid, non-cancelled purchase can move
+    // to CANCELLED. Two concurrent requests cannot both succeed.
+    const result = await prisma.purchase.updateMany({
+      where: {
+        id: purchaseId,
+        deletedAt: null,
+        status: { notIn: [CANCELLED_PURCHASE_STATUS, 'RECEIVED', 'PARTIALLY_RECEIVED'] },
+        amountPaid: 0,
+      },
+      data: { status: CANCELLED_PURCHASE_STATUS },
     });
+
+    if (result.count === 0) {
+      const latest = await prisma.purchase.findUnique({ where: { id: purchaseId } });
+      const reason = latest ? cancellationBlockReason(latest) : null;
+      throw {
+        status: 422,
+        code: 'BUSINESS_RULE_VIOLATION',
+        message: reason ?? 'This purchase can no longer be cancelled. Refresh and try again.',
+      };
+    }
 
     await auditService.logDetailed({
       shopId: purchase.shopId,
@@ -317,30 +346,41 @@ export class PurchaseService {
       action: 'PURCHASE_CANCELLED',
       entity: 'Purchase',
       entityId: purchaseId,
-      newValue: { status: 'CANCELLED' },
+      oldValue: {
+        status: purchase.status,
+        paymentStatus: purchase.paymentStatus,
+        amountPaid: purchase.amountPaid,
+      },
+      newValue: {
+        status: CANCELLED_PURCHASE_STATUS,
+        outstandingBalance: 0,
+        reason: data.reason?.trim() || null,
+      },
     });
 
-    return updated;
+    return prisma.purchase.findUnique({ where: { id: purchaseId } });
   }
 
   async getPayables(shopId: string) {
     const purchases = await prisma.purchase.findMany({
-      where: { shopId, deletedAt: null, paymentStatus: { in: ['UNPAID', 'PARTIAL'] } },
+      where: { shopId, deletedAt: null, paymentStatus: { in: ['UNPAID', 'PARTIAL'] }, ...activePurchaseWhere },
       include: { supplier: { select: { id: true, name: true } } },
       orderBy: { date: 'desc' },
     });
 
-    const items = purchases.map((p) => ({
-      purchaseId: p.id,
-      invoiceNo: p.invoiceNo,
-      supplier: p.supplier?.name || 'Unknown',
-      date: p.date,
-      dueDate: p.dueDate,
-      total: p.total,
-      amountPaid: p.amountPaid,
-      balance: p.total - p.amountPaid,
-      status: p.paymentStatus,
-    }));
+    const items = purchases
+      .map((p) => ({
+        purchaseId: p.id,
+        invoiceNo: p.invoiceNo,
+        supplier: p.supplier?.name || 'Unknown',
+        date: p.date,
+        dueDate: p.dueDate,
+        total: p.total,
+        amountPaid: p.amountPaid,
+        balance: purchaseOutstandingBalance(p),
+        status: p.paymentStatus,
+      }))
+      .filter((row) => row.balance > 0);
 
     const totalPayable = items.reduce((sum, i) => sum + i.balance, 0);
     return { totalPayable, count: items.length, items };

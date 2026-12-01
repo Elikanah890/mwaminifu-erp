@@ -1,8 +1,10 @@
 import prisma from '../config/database';
+import { resolveReportRange, ReportPeriod } from '../utils/report-period';
+import { computeCogs, computeProfitSummary } from '../utils/profit';
 
 export class ReportService {
-  async salesReport(shopId: string, from?: string, to?: string) {
-    const { fromDate, toDate } = this.getDateRange(from, to);
+  async salesReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
+    const { fromDate, toDate } = this.getDateRange(period, from, to);
 
     const sales = await prisma.sale.findMany({
       where: {
@@ -47,8 +49,8 @@ export class ReportService {
     };
   }
 
-  async profitReport(shopId: string, from?: string, to?: string) {
-    const { fromDate, toDate } = this.getDateRange(from, to);
+  async profitReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
+    const { fromDate, toDate } = this.getDateRange(period, from, to);
 
     const [sales, expenses, saleItems] = await Promise.all([
       prisma.sale.findMany({
@@ -68,9 +70,10 @@ export class ReportService {
     const totalRevenue = sales.reduce((s, sale) => s + sale.grandTotal, 0);
     const totalDiscounts = sales.reduce((s, sale) => s + sale.discount, 0);
     const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
-    const cogs = saleItems.reduce((s, i) => s + (i.costPrice || 0) * i.quantity * (i.baseUnitsPerConfig || 1), 0);
-    const grossProfit = totalRevenue - cogs;
-    const netProfit = grossProfit - totalExpenses;
+    const cogs = computeCogs(saleItems);
+    const profit = computeProfitSummary(totalRevenue, cogs, totalExpenses);
+    const grossProfit = profit.grossProfit;
+    const netProfit = profit.netProfit;
 
     return {
       summary: {
@@ -86,8 +89,8 @@ export class ReportService {
     };
   }
 
-  async expensesReport(shopId: string, from?: string, to?: string) {
-    const { fromDate, toDate } = this.getDateRange(from, to);
+  async expensesReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
+    const { fromDate, toDate } = this.getDateRange(period, from, to);
 
     const expenses = await prisma.expense.findMany({
       where: { shopId, expenseDate: { gte: fromDate, lte: toDate } },
@@ -135,8 +138,8 @@ export class ReportService {
     };
   }
 
-  async cashFlowReport(shopId: string, from?: string, to?: string) {
-    const { fromDate, toDate } = this.getDateRange(from, to);
+  async cashFlowReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
+    const { fromDate, toDate } = this.getDateRange(period, from, to);
 
     const [sales, expenses, creditPayments] = await Promise.all([
       prisma.sale.findMany({
@@ -170,8 +173,8 @@ export class ReportService {
     };
   }
 
-  async employeeReport(shopId: string, from?: string, to?: string) {
-    const { fromDate, toDate } = this.getDateRange(from, to);
+  async employeeReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
+    const { fromDate, toDate } = this.getDateRange(period, from, to);
 
     const employees = await prisma.employee.findMany({
       where: { shopId, isActive: true },
@@ -198,8 +201,8 @@ export class ReportService {
     return { data: employeeStats };
   }
 
-  async paymentMethodsReport(shopId: string, from?: string, to?: string) {
-    const { fromDate, toDate } = this.getDateRange(from, to);
+  async paymentMethodsReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
+    const { fromDate, toDate } = this.getDateRange(period, from, to);
 
     const sales = await prisma.sale.findMany({
       where: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } },
@@ -217,15 +220,8 @@ export class ReportService {
     return { data: breakdown };
   }
 
-  private getDateRange(from?: string, to?: string) {
-    const toDate = to && !isNaN(new Date(to).getTime()) ? new Date(to) : new Date();
-    toDate.setHours(23, 59, 59, 999);
-
-    const fromDate = from && !isNaN(new Date(from).getTime())
-      ? new Date(from)
-      : new Date(toDate.getTime() - 30 * 24 * 60 * 60 * 1000);
-    fromDate.setHours(0, 0, 0, 0);
-
+  private getDateRange(period: ReportPeriod, from?: string, to?: string) {
+    const { from: fromDate, to: toDate } = resolveReportRange(period, from, to);
     return { fromDate, toDate };
   }
 

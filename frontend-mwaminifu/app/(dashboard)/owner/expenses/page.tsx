@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { Expense, ExpenseCategory, RecurringExpense, OwnerCapitalTransaction, CapitalSummary } from '@/lib/types';
+import { Expense, ExpenseCategory, RecurringExpense, OwnerCapitalTransaction, CapitalSummary, ReportPeriod } from '@/lib/types';
 import { formatCurrency, formatDate, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import ChartWrapper from '@/components/ChartWrapper';
@@ -17,6 +17,8 @@ import { useToast } from '@/components/Toast';
 import { usePermissions } from '@/lib/context/PermissionsContext';
 import ExpenseCategorySelect, { categoryLabel } from '@/components/expenses/ExpenseCategorySelect';
 import { paymentMethodLabel } from '@/lib/i18n/labels';
+import PeriodSelector from '@/components/PeriodSelector';
+import { resolveReportRange, eatDateInput } from '@/lib/report-period';
 import { Plus, Receipt, Trash2, RefreshCw, TrendingUp, TrendingDown, Check, X } from 'lucide-react';
 
 type Tab = 'expenses' | 'recurring' | 'capital';
@@ -34,6 +36,7 @@ export default function OwnerExpensesPage() {
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [period, setPeriod] = useState<ReportPeriod>('month');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -51,7 +54,7 @@ export default function OwnerExpensesPage() {
   const [capitalForm, setCapitalForm] = useState({ type: 'INJECTION', amount: '', note: '' });
 
   const load = () => {
-    if (!activeShopId) return;
+    if (!activeShopId || !from || !to) return;
     setLoading(true);
     const params = new URLSearchParams();
     if (from) params.set('from', from);
@@ -63,7 +66,21 @@ export default function OwnerExpensesPage() {
       .finally(() => setLoading(false));
   };
 
+  useEffect(() => {
+    const range = resolveReportRange('month');
+    setFrom(eatDateInput(range.from));
+    setTo(eatDateInput(range.to));
+  }, []);
+
   useEffect(() => { load();   }, [activeShopId, from, to]);
+
+  const changePeriod = (next: ReportPeriod) => {
+    setPeriod(next);
+    if (next === 'custom') return;
+    const range = resolveReportRange(next, from, to);
+    setFrom(eatDateInput(range.from));
+    setTo(eatDateInput(range.to));
+  };
 
   useEffect(() => {
     if (!activeShopId) return;
@@ -254,9 +271,8 @@ export default function OwnerExpensesPage() {
 
       {tab === 'expenses' && (
         <>
+          <PeriodSelector period={period} onChange={changePeriod} from={from} to={to} onFrom={setFrom} onTo={setTo} />
           <div className="flex flex-wrap items-center gap-3 mb-4">
-            <input type="date" className="input-field max-w-[160px]" value={from} onChange={(e) => setFrom(e.target.value)} />
-            <input type="date" className="input-field max-w-[160px]" value={to} onChange={(e) => setTo(e.target.value)} />
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="input-field max-w-[160px]">
               <option value="">{t('all')}</option>
               <option value="PENDING">{t('pending')}</option>

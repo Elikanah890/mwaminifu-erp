@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { supplierService } from '../services/supplier.service';
 import { purchaseService } from '../services/purchase.service';
+import { supplierReturnService } from '../services/supplier-return.service';
 import { stockService } from '../services/stock.service';
 import { cashService } from '../services/cash.service';
 import { creditService } from '../services/credit.service';
@@ -9,6 +10,7 @@ import { analyticsService, Period } from '../services/analytics.service';
 import { optimizeImage } from '../services/image.service';
 import { toCsv, downloadHeaders } from '../utils/csv.util';
 import { asQuery } from '../utils/query.util';
+import { resolveReportRange, isReportPeriod, ReportPeriod } from '../utils/report-period';
 import prisma from '../config/database';
 import { Prisma } from '@prisma/client';
 
@@ -94,8 +96,43 @@ export class PurchaseController {
 
   async cancel(req: Request, res: Response, next: NextFunction) {
     try {
-      const purchase = await purchaseService.cancelPurchase(req.params.id, req.user!.userId);
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason : undefined;
+      const purchase = await purchaseService.cancelPurchase(req.params.id, req.user!.userId, { reason });
       res.json({ success: true, data: purchase, message: 'Purchase cancelled', timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
+  async returnable(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await supplierReturnService.getReturnable(req.params.id, req.resolvedShopId!);
+      res.json({ success: true, data, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
+  async returnItems(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await supplierReturnService.createReturn(
+        req.params.id,
+        req.resolvedShopId!,
+        req.user!.userId,
+        req.body
+      );
+      res.status(201).json({ success: true, data, message: 'Supplier return recorded', timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
+  async settleSupplierCredit(req: Request, res: Response, next: NextFunction) {
+    try {
+      const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+      const data = await supplierReturnService.settleCredit(req.params.id, req.user!.userId, note);
+      res.json({ success: true, data, message: 'Supplier credit settled', timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
+  async listSupplierReturns(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await supplierReturnService.list(req.params.shopId, Number(req.query.limit) || 100);
+      res.json({ success: true, data, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
 
@@ -452,23 +489,70 @@ export class EmployeeDashboardController {
     try {
       const shopId = req.user!.shopId || req.params.shopId;
       const userId = req.user!.userId;
-      const [sales, shifts] = await Promise.all([
+      if (!shopId) {
+        res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Shop context required' }, timestamp: new Date().toISOString() });
+        return;
+      }
+      const period: ReportPeriod = isReportPeriod(req.query.period) ? req.query.period : 'today';
+      const { from, to } = resolveReportRange(
+        period,
+        req.query.from as string | undefined,
+        req.query.to as string | undefined
+      );
+
+      // Scope is always the authenticated employee + their shop: a caller can
+      // never widen this by passing another userId in the query string.
+      const saleWhere = { userId, shopId, saleDate: { gte: from, lte: to } } as const;
+      const completedWhere = { ...saleWhere, status: 'COMPLETED' } as const;
+
+      const [salesAgg, itemsAgg, shiftsAgg, sales, shifts] = await Promise.all([
+        prisma.sale.aggregate({
+          where: completedWhere,
+          _sum: { grandTotal: true },
+          _count: { _all: true },
+        }),
+        prisma.saleItem.aggregate({
+          where: { sale: completedWhere },
+          _sum: { quantity: true },
+        }),
+        prisma.shift.aggregate({
+          where: { userId, shopId, isActive: false, startedAt: { gte: from, lte: to } },
+          _sum: { discrepancy: true },
+          _count: { _all: true },
+        }),
         prisma.sale.findMany({
-          where: { userId, shopId },
+          where: saleWhere,
           orderBy: { saleDate: 'desc' },
-          take: 50,
+          take: 200,
           include: {
             items: { include: { product: { select: { name: true } } } },
             customer: { select: { name: true } },
           },
         }),
         prisma.shift.findMany({
-          where: { userId, shopId },
+          where: { userId, shopId, startedAt: { gte: from, lte: to } },
           orderBy: { startedAt: 'desc' },
-          take: 20,
+          take: 100,
         }),
       ]);
-      res.json({ success: true, data: { sales, shifts }, timestamp: new Date().toISOString() });
+
+      res.json({
+        success: true,
+        data: {
+          period,
+          range: { from, to },
+          summary: {
+            totalSales: salesAgg._sum.grandTotal || 0,
+            transactions: salesAgg._count._all,
+            itemsSold: itemsAgg._sum.quantity || 0,
+            shifts: shiftsAgg._count._all,
+            totalDiscrepancy: shiftsAgg._sum.discrepancy || 0,
+          },
+          sales,
+          shifts,
+        },
+        timestamp: new Date().toISOString(),
+      });
     } catch (error) { next(error); }
   }
 }

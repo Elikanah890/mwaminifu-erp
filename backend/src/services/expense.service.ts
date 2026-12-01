@@ -1,4 +1,5 @@
 import prisma from '../config/database';
+import { businessDateStart, businessDateEnd } from '../utils/report-period';
 import { Prisma } from '@prisma/client';
 import { auditService } from './audit.service';
 
@@ -131,8 +132,10 @@ export class ExpenseService {
     if (filters.approvalStatus) where.approvalStatus = filters.approvalStatus;
     if (filters.from || filters.to) {
       const expenseDate: Prisma.DateTimeFilter = {};
-      if (filters.from) expenseDate.gte = new Date(filters.from);
-      if (filters.to) expenseDate.lte = new Date(filters.to);
+      const start = businessDateStart(filters.from);
+      const end = businessDateEnd(filters.to);
+      if (start) expenseDate.gte = start;
+      if (end) expenseDate.lte = end;
       where.expenseDate = expenseDate;
     }
 

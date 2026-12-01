@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { SaleListItem, Shift } from '@/lib/types';
+import { ReportPeriod, EmployeeActivityResult } from '@/lib/types';
 import { formatCurrency, formatDateTime, errorMessage } from '@/lib/format';
 import { saleProductNames, saleItemCount } from '@/lib/sale-summary';
 import PageWrapper from '@/components/PageWrapper';
@@ -16,25 +16,34 @@ import { useToast } from '@/components/Toast';
 import { Stagger, StaggerItem } from '@/components/motion';
 import { usePermissions } from '@/lib/context/PermissionsContext';
 import AccessDenied from '@/components/AccessDenied';
-
-type Activity = { sales: SaleListItem[]; shifts: Shift[] };
+import PeriodSelector from '@/components/PeriodSelector';
 
 export default function EmployeeActivityPage() {
   const { activeShopId, loading: shopLoading } = useShop();
   const { t } = useI18n();
   const { toast } = useToast();
   const { can, loading: permsLoading } = usePermissions();
-  const [activity, setActivity] = useState<Activity | null>(null);
+  const [activity, setActivity] = useState<EmployeeActivityResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [period, setPeriod] = useState<ReportPeriod>('today');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
 
   useEffect(() => {
     if (!activeShopId || !can('sales:view')) return;
+    let cancelled = false;
     setLoading(true);
-    apiClient.get<Activity>('/employee/activity')
-      .then((res) => setActivity(res.data ?? null))
-      .catch((err) => toast(errorMessage(err), 'error'))
-      .finally(() => setLoading(false));
-  }, [activeShopId, toast, can]);
+    const q = new URLSearchParams({ period });
+    if (period === 'custom') {
+      if (from) q.set('from', from);
+      if (to) q.set('to', to);
+    }
+    apiClient.get<EmployeeActivityResult>(`/employee/activity?${q.toString()}`)
+      .then((res) => { if (!cancelled) setActivity(res.data ?? null); })
+      .catch((err) => { if (!cancelled) toast(errorMessage(err), 'error'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeShopId, toast, can, period, from, to]);
 
   if (permsLoading) {
     return <PageWrapper title={t('myActivity')}><SkeletonCard rows={6} /></PageWrapper>;
@@ -56,6 +65,8 @@ export default function EmployeeActivityPage() {
 
   return (
     <PageWrapper title={t('myActivity')} description={t('mySales')} breadcrumb={[t('employeePortal'), t('myActivity')]}>
+      <PeriodSelector period={period} onChange={setPeriod} from={from} to={to} onFrom={setFrom} onTo={setTo} />
+
       <Stagger className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <StaggerItem>
           <ChartWrapper title={t('mySales')} subtitle={t('salesHistory')}>

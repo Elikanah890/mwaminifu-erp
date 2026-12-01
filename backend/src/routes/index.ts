@@ -29,8 +29,7 @@ import {
   updateSupportTicketSchema, addSupportMessageSchema, assignSupportTicketSchema, createPlanSchema, updatePlanSchema, updateSubscriptionSchema, updateSettingsSchema,
   createCapitalTransactionSchema, createRecurringExpenseSchema, registerDeviceSessionSchema, createProductUnitConfigSchema,
   createSupplierSchema, updateSupplierSchema, createPurchaseSchema, receivePurchaseSchema, purchasePaymentSchema, cashTransactionSchema, writeOffSchema,
-  createCategorySchema, updateCategorySchema, bulkPriceSchema, importProductsSchema, uploadImageSchema, refundStatusSchema, cashReversalSchema, auditDeleteSchema, auditBulkDeleteSchema,
-} from '../validators/shop.validator';
+  createCategorySchema, updateCategorySchema, bulkPriceSchema, importProductsSchema, uploadImageSchema, refundStatusSchema, cashReversalSchema, auditDeleteSchema, auditBulkDeleteSchema, createSupplierReturnSchema } from '../validators/shop.validator';
 
 const router = Router();
 
@@ -148,6 +147,10 @@ router.get('/shops/:shopId/purchases', authMiddleware, requireShopAccess(), requ
 router.post('/shops/:shopId/purchases', authMiddleware, requireShopAccess(), requirePermission('purchases:create'), validate(createPurchaseSchema), purchaseController.create.bind(purchaseController));
 router.get('/shops/:shopId/payables', authMiddleware, requireShopAccess(), requirePermission('finance:read'), purchaseController.payables.bind(purchaseController));
 router.get('/purchases/:id', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:view'), purchaseController.get.bind(purchaseController));
+router.get('/purchases/:id/returnable', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:view'), purchaseController.returnable.bind(purchaseController));
+router.post('/purchases/:id/return', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:approve'), validate(createSupplierReturnSchema), purchaseController.returnItems.bind(purchaseController));
+router.get('/shops/:shopId/supplier-returns', authMiddleware, requireShopAccess(), requirePermission('purchases:view'), purchaseController.listSupplierReturns.bind(purchaseController));
+router.post('/supplier-returns/:id/settle', authMiddleware, requirePermission('purchases:approve'), purchaseController.settleSupplierCredit.bind(purchaseController));
 router.put('/purchases/:id', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:create'), purchaseController.update.bind(purchaseController));
 router.post('/purchases/:id/receive', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:create'), validate(receivePurchaseSchema), purchaseController.receive.bind(purchaseController));
 router.post('/purchases/:id/pay', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:approve'), validate(purchasePaymentSchema), purchaseController.pay.bind(purchaseController));
@@ -186,7 +189,7 @@ router.get('/shops/:shopId/finance/overview', authMiddleware, requireShopAccess(
 
 // Employee dashboard & activity routes
 router.get('/employee/dashboard', authMiddleware, employeeDashboardController.dashboard.bind(employeeDashboardController));
-router.get('/employee/activity', authMiddleware, requirePermission('sales:view'), employeeDashboardController.activity.bind(employeeDashboardController));
+router.get('/employee/activity', authMiddleware, requireAnyPermission(['sales:view', 'reports:sales']), employeeDashboardController.activity.bind(employeeDashboardController));
 
 // Employee routes
 router.get('/shops/:shopId/employees', authMiddleware, requireShopAccess(), requirePermission('employees:view'), employeeController.list.bind(employeeController));

@@ -57,7 +57,7 @@ export default function SalesReportPage() {
 
   const exportPdf = () => {
     if (!activeShopId) return;
-    const q = new URLSearchParams({ format: 'pdf' });
+    const q = new URLSearchParams({ period, format: 'pdf' });
     if (period === 'custom' && from) q.set('from', from);
     if (period === 'custom' && to) q.set('to', to);
     apiClient.download(`/shops/${activeShopId}/reports/sales/export?${q.toString()}`, 'sales-report.pdf');

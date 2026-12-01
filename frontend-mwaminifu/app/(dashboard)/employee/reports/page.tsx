@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { Shift, SaleListItem } from '@/lib/types';
+import { Shift, SaleListItem, ReportPeriod, EmployeeActivityResult } from '@/lib/types';
 import { formatCurrency, formatNumber, formatDateTime, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import { statusLabel } from '@/lib/i18n/labels';
@@ -16,6 +16,7 @@ import { Pill } from '@/components/StatusBadge';
 import { Clock, TrendingUp, Hash, Scale } from 'lucide-react';
 import { usePermissions } from '@/lib/context/PermissionsContext';
 import AccessDenied from '@/components/AccessDenied';
+import PeriodSelector from '@/components/PeriodSelector';
 
 export default function EmployeeReportsPage() {
   const { activeShopId, loading: shopLoading } = useShop();
@@ -24,9 +25,12 @@ export default function EmployeeReportsPage() {
   const canViewShifts = can('shift:view') || can('shift:open') || can('shift:close');
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [sales, setSales] = useState<SaleListItem[]>([]);
+  const [summary, setSummary] = useState<EmployeeActivityResult['summary'] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const userId = apiClient.getUser()?.id;
+  const [period, setPeriod] = useState<ReportPeriod>('today');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
 
   useEffect(() => {
     if (!activeShopId || !can('reports:sales')) return;
@@ -35,15 +39,16 @@ export default function EmployeeReportsPage() {
       setLoading(true);
       setError('');
       try {
-        const [s, salesRes] = await Promise.all([
-          canViewShifts
-            ? apiClient.get<Shift[]>('/shifts')
-            : Promise.resolve({ data: [] as Shift[] }),
-          apiClient.get<SaleListItem[]>(`/shops/${activeShopId}/sales?userId=${userId}&limit=200`),
-        ]);
+        const q = new URLSearchParams({ period });
+        if (period === 'custom') {
+          if (from) q.set('from', from);
+          if (to) q.set('to', to);
+        }
+        const res = await apiClient.get<EmployeeActivityResult>(`/employee/activity?${q.toString()}`);
         if (cancelled) return;
-        if (s.data) setShifts(s.data);
-        if (salesRes.data) setSales(salesRes.data);
+        setSales(res.data?.sales ?? []);
+        setShifts(res.data?.shifts ?? []);
+        setSummary(res.data?.summary ?? null);
       } catch (err) {
         if (!cancelled) setError(errorMessage(err));
       } finally {
@@ -52,11 +57,13 @@ export default function EmployeeReportsPage() {
     }
     load();
     return () => { cancelled = true; };
-  }, [activeShopId, userId, can, canViewShifts]);
+  }, [activeShopId, can, period, from, to]);
 
-  const totalSales = sales.reduce((s, x) => s + x.grandTotal, 0);
-  const closedShifts = shifts.filter((s) => !s.isActive && s.discrepancy != null);
-  const totalDiscrepancy = closedShifts.reduce((s, x) => s + (x.discrepancy ?? 0), 0);
+  const visibleShifts = canViewShifts ? shifts : [];
+  const totalSales = summary?.totalSales ?? 0;
+  const shiftsCount = canViewShifts ? summary?.shifts ?? 0 : 0;
+  const closedShifts = visibleShifts.filter((s) => !s.isActive && s.discrepancy != null);
+  const totalDiscrepancy = canViewShifts ? summary?.totalDiscrepancy ?? 0 : 0;
 
   if (permsLoading) {
     return <PageWrapper title={t('myActivity')}><SkeletonTable rows={6} /></PageWrapper>;
@@ -82,19 +89,21 @@ export default function EmployeeReportsPage() {
 
   return (
     <PageWrapper title={t('myActivity')} description={t('myActivity')} breadcrumb={[t('employeePortal'), t('reports')]}>
+      <PeriodSelector period={period} onChange={setPeriod} from={from} to={to} onFrom={setFrom} onTo={setTo} />
+
       {error && <Reveal><div className="bg-danger/10 border border-danger/25 text-danger px-4 py-3 rounded-lg mb-4 text-sm">{error}</div></Reveal>}
 
       <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StaggerItem><StatsCard title={t('todaysSales')} value={formatCurrency(totalSales)} tone="teal" icon={<TrendingUp size={20} />} /></StaggerItem>
-        <StaggerItem><StatsCard title={t('transactionsCount')} value={formatNumber(sales.length)} tone="navy" icon={<Hash size={20} />} /></StaggerItem>
-        <StaggerItem><StatsCard title={t('shifts')} value={formatNumber(shifts.length)} tone="navy" icon={<Clock size={20} />} /></StaggerItem>
+        <StaggerItem><StatsCard title={t('sales')} value={formatCurrency(totalSales)} tone="teal" icon={<TrendingUp size={20} />} /></StaggerItem>
+        <StaggerItem><StatsCard title={t('transactionsCount')} value={formatNumber(summary?.transactions ?? 0)} tone="navy" icon={<Hash size={20} />} /></StaggerItem>
+        <StaggerItem><StatsCard title={t('shifts')} value={formatNumber(shiftsCount)} tone="navy" icon={<Clock size={20} />} /></StaggerItem>
         <StaggerItem><StatsCard title={t('discrepancy')} value={formatCurrency(totalDiscrepancy)} tone={totalDiscrepancy === 0 ? 'gray' : 'red'} icon={<Scale size={20} />} /></StaggerItem>
       </Stagger>
 
       <Stagger className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
         <StaggerItem>
           <ChartWrapper title={t('shifts')} subtitle={t('openingBalance')}>
-            {shifts.length === 0 ? (
+            {visibleShifts.length === 0 ? (
               <EmptyState message={t('noData')} />
             ) : (
               <div className="overflow-x-auto">
@@ -108,7 +117,7 @@ export default function EmployeeReportsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {shifts.map((s) => (
+                    {visibleShifts.map((s) => (
                       <tr key={s.id} className="hover:bg-muted transition-colors hover:shadow-[inset_3px_0_0_var(--secondary)]">
                         <td className="px-3 py-2 text-muted-foreground">{formatDateTime(s.startedAt)}</td>
                         <td className="px-3 py-2 text-right">{formatCurrency(s.openingCashBalance)}</td>

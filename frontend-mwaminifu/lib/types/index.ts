@@ -766,10 +766,54 @@ export interface Purchase {
   discount: number;
   total: number;
   amountPaid: number;
+  returnedValue: number;
   status: 'DRAFT' | 'ORDERED' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED';
   paymentStatus: 'UNPAID' | 'PARTIAL' | 'PAID';
   dueDate?: string | null;
   createdAt: string;
+}
+
+export interface ReturnablePurchaseLine {
+  productId: string;
+  name?: string;
+  unitCost: number;
+  unitName?: string;
+  unitConfigId?: string;
+  baseUnits?: number;
+  receivedQuantity: number;
+  returnedQuantity: number;
+  remainingQuantity: number;
+  remainingBaseUnits: number;
+}
+
+export interface ReturnablePurchase {
+  purchase: {
+    id: string;
+    invoiceNo?: string | null;
+    date: string;
+    status: string;
+    total: number;
+    amountPaid: number;
+    returnedValue: number;
+    supplier?: { id: string; name: string } | null;
+  };
+  items: ReturnablePurchaseLine[];
+}
+
+export interface SupplierReturn {
+  id: string;
+  reference: string;
+  purchaseId: string;
+  supplierId?: string | null;
+  reason: string;
+  totalValue: number;
+  creditAmount: number;
+  refundStatus: 'NONE' | 'PENDING' | 'SETTLED';
+  createdAt: string;
+  purchase?: { id: string; invoiceNo?: string | null } | null;
+  supplier?: { id: string; name: string } | null;
+  items?: Array<{ productId: string; name: string; quantity: number; baseUnits: number; unitCost: number; total: number }>;
+  remainingPayable?: number;
 }
 
 export interface StockMovement {
@@ -867,7 +911,18 @@ export interface EmployeeDashboard {
   }>;
 }
 
-export type ReportPeriod = 'today' | 'week' | 'month' | 'year' | 'custom';
+export type ReportPeriod =
+  | 'today'
+  | 'yesterday'
+  | 'week'
+  | 'lastWeek'
+  | 'last7'
+  | 'last30'
+  | 'month'
+  | 'lastMonth'
+  | 'year'
+  | 'lastYear'
+  | 'custom';
 
 export interface ProductAnalysisRow {
   productId: string;
@@ -1040,13 +1095,33 @@ export interface CustomerProfile {
   ledger: Array<{ id: string; type: string; amount: number; balanceAfter: number; description?: string | null; createdAt: string }>;
 }
 
+export interface EmployeeActivitySummary {
+  totalSales: number;
+  transactions: number;
+  itemsSold: number;
+  shifts: number;
+  totalDiscrepancy: number;
+}
+
+export interface EmployeeActivityResult {
+  period: ReportPeriod;
+  range: { from: string; to: string };
+  summary: EmployeeActivitySummary;
+  sales: SaleListItem[];
+  shifts: Shift[];
+}
+
 export interface FinanceOverview {
   period: string;
   range: { from: string; to: string };
   summary: {
     revenue: number;
+    cogs?: number;
+    grossProfit?: number;
     expenses: number;
     netProfit: number;
+    grossMargin?: number;
+    netMargin?: number;
     cashBalance: number;
     receivables: number;
     payables: number;

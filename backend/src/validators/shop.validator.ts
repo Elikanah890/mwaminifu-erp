@@ -198,6 +198,18 @@ export const createAgentSchema = z.object({
   email: emailField,
 });
 
+export const createSupplierReturnSchema = z.object({
+  reason: z.string().min(3).max(500),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().min(1),
+        quantity: z.number().positive(),
+      })
+    )
+    .min(1),
+});
+
 export const sendSmsSchema = z.object({
   shopId: z.string(),
   phone: z.string(),

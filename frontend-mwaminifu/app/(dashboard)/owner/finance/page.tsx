@@ -12,7 +12,7 @@ import { Stagger, StaggerItem } from '@/components/motion';
 import StatsCard from '@/components/StatsCard';
 import PeriodSelector from '@/components/PeriodSelector';
 import { useToast } from '@/components/Toast';
-import { TrendingUp, Receipt, Wallet, CreditCard, HandCoins, Landmark, PiggyBank } from 'lucide-react';
+import { TrendingUp, Receipt, Wallet, CreditCard, HandCoins, Landmark, PiggyBank, Boxes, Package } from 'lucide-react';
 
 export default function FinanceOverviewPage() {
   const { activeShopId, loading: shopLoading } = useShop();
@@ -44,23 +44,25 @@ export default function FinanceOverviewPage() {
 
       {shopLoading || loading ? (
         <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            {Array.from({ length: 5 }).map((_, i) => <SkeletonCard key={i} rows={1} />)}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} rows={1} />)}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} rows={1} />)}
           </div>
         </div>
       ) : (
         <>
-          <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
             <StaggerItem><StatsCard title={t('revenue')} value={formatCurrency(s?.revenue ?? 0)} tone="teal" icon={<TrendingUp size={20} />} /></StaggerItem>
+            <StaggerItem><StatsCard title={t('cogs')} value={formatCurrency(s?.cogs ?? 0)} tone="navy" icon={<Boxes size={20} />} /></StaggerItem>
+            <StaggerItem><StatsCard title={t('grossProfit')} value={formatCurrency(s?.grossProfit ?? 0)} tone="gold" icon={<Package size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('expenses')} value={formatCurrency(s?.expenses ?? 0)} tone="red" icon={<Receipt size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('netProfitValue')} value={formatCurrency(s?.netProfit ?? 0)} tone={(s?.netProfit ?? 0) >= 0 ? 'navy' : 'red'} icon={<PiggyBank size={20} />} /></StaggerItem>
-            <StaggerItem><StatsCard title={t('cashBalance')} value={formatCurrency(s?.cashBalance ?? 0)} tone="teal" icon={<Wallet size={20} />} /></StaggerItem>
           </Stagger>
 
-          <Stagger className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StaggerItem><StatsCard title={t('cashBalance')} value={formatCurrency(s?.cashBalance ?? 0)} tone="teal" icon={<Wallet size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('receivables')} value={formatCurrency(s?.receivables ?? 0)} tone="navy" icon={<CreditCard size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('payables')} value={formatCurrency(s?.payables ?? 0)} tone="red" icon={<HandCoins size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('outstandingLoans')} value={formatCurrency(s?.outstandingLoans ?? 0)} tone="red" icon={<Landmark size={20} />} /></StaggerItem>

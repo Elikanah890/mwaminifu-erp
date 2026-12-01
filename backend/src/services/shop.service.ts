@@ -443,7 +443,7 @@ export class ShopService {
 
     // ---- Action required ----
     const [payablesDue, loansDue, subscriptionsExpiring, customersWithDebt] = await Promise.all([
-      prisma.purchase.count({ where: { shopId, deletedAt: null, paymentStatus: { in: ['UNPAID', 'PARTIAL'] }, dueDate: { not: null, lte: sevenDaysFromNow } } }),
+      prisma.purchase.findMany({ where: { shopId, deletedAt: null, paymentStatus: { in: ['UNPAID', 'PARTIAL'] }, status: { not: 'CANCELLED' }, dueDate: { not: null, lte: sevenDaysFromNow } }, select: { total: true, amountPaid: true, returnedValue: true } }).then((rows) => rows.filter((p) => p.total - p.amountPaid - (p.returnedValue || 0) > 0).length),
       prisma.loan.count({ where: { shopId, status: 'ACTIVE', dueDate: { not: null, lte: sevenDaysFromNow } } }),
       prisma.subscription.count({ where: { shopId, isActive: true, endDate: { not: null, lte: addDays(today, 14) } } }),
       prisma.customer.count({ where: { shopId, isArchived: false, outstandingBalance: { gt: 0 } } }),

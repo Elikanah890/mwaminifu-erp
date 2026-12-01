@@ -1,4 +1,5 @@
 import { reportService } from './report.service';
+import type { ReportPeriod } from '../utils/report-period';
 import { analyticsService } from './analytics.service';
 import prisma from '../config/database';
 import ExcelJS from 'exceljs';
@@ -66,10 +67,10 @@ function flattenRow(values: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-async function buildReport(shopId: string, type: ReportType, from?: string, to?: string): Promise<FlatReport> {
+async function buildReport(shopId: string, type: ReportType, period: ReportPeriod = 'month', from?: string, to?: string): Promise<FlatReport> {
   switch (type) {
     case 'sales': {
-      const r = await reportService.salesReport(shopId, from, to);
+      const r = await reportService.salesReport(shopId, period, from, to);
       const rows = (r.data || []).map((s) => ({
         Receipt: s.receiptNumber ?? '',
         Date: formatDate(s.saleDate),
@@ -103,7 +104,7 @@ async function buildReport(shopId: string, type: ReportType, from?: string, to?:
       };
     }
     case 'profit': {
-      const r = await reportService.profitReport(shopId, from, to);
+      const r = await reportService.profitReport(shopId, period, from, to);
       const rows = (r.expensesByCategory || []).map((c) => ({
         Category: c.category ?? '',
         Total: asNumber(c.total),
@@ -115,7 +116,7 @@ async function buildReport(shopId: string, type: ReportType, from?: string, to?:
       };
     }
     case 'expenses': {
-      const r = await reportService.expensesReport(shopId, from, to);
+      const r = await reportService.expensesReport(shopId, period, from, to);
       const rows = (r.data || []).map((e) => ({
         Category: e.category ?? '',
         Amount: asNumber(e.amount),
@@ -159,7 +160,7 @@ async function buildReport(shopId: string, type: ReportType, from?: string, to?:
       };
     }
     case 'cashflow': {
-      const r = await reportService.cashFlowReport(shopId, from, to);
+      const r = await reportService.cashFlowReport(shopId, period, from, to);
       const s = (r.summary as Record<string, unknown>) || {};
       return {
         title: 'Cash Flow Report',
@@ -173,7 +174,7 @@ async function buildReport(shopId: string, type: ReportType, from?: string, to?:
       };
     }
     case 'employees': {
-      const r = await reportService.employeeReport(shopId, from, to);
+      const r = await reportService.employeeReport(shopId, period, from, to);
       const rows = (r.data || []).map((e) => ({
         Name: e.name ?? '',
         Role: e.role ?? '',
@@ -187,7 +188,7 @@ async function buildReport(shopId: string, type: ReportType, from?: string, to?:
       };
     }
     case 'payment-methods': {
-      const r = await reportService.paymentMethodsReport(shopId, from, to);
+      const r = await reportService.paymentMethodsReport(shopId, period, from, to);
       const map = (r.data as Record<string, number>) || {};
       return {
         title: 'Payment Methods Report',
@@ -398,6 +399,7 @@ export class ReportExportService {
     shopId: string;
     type: string;
     format: string;
+    period?: ReportPeriod;
     from?: string;
     to?: string;
   }): Promise<ExportResult | null> {
@@ -405,7 +407,7 @@ export class ReportExportService {
       return null;
     }
 
-    const report = await buildReport(params.shopId, params.type, params.from, params.to);
+    const report = await buildReport(params.shopId, params.type, params.period ?? 'month', params.from, params.to);
     const safeName = `${params.type}-${new Date().toISOString().slice(0, 10)}`;
 
     switch (params.format) {

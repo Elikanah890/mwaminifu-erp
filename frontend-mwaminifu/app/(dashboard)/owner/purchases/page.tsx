@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { Purchase, Supplier, Product } from '@/lib/types';
+import { Purchase, Supplier, Product, ReturnablePurchase, SupplierReturn } from '@/lib/types';
 import { formatCurrency, formatDate, errorMessage } from '@/lib/format';
 import { statusLabel } from '@/lib/i18n/labels';
 import PageWrapper from '@/components/PageWrapper';
@@ -14,7 +14,8 @@ import Modal from '@/components/Modal';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import { Pill } from '@/components/StatusBadge';
 import { useToast } from '@/components/Toast';
-import { Plus, PackageCheck, Banknote, X, ScanBarcode } from 'lucide-react';
+import { usePermissions } from '@/lib/context/PermissionsContext';
+import { Plus, PackageCheck, Banknote, X, ScanBarcode, RotateCcw } from 'lucide-react';
 
 const statusTone: Record<string, 'green' | 'amber' | 'red' | 'gray' | 'teal' | 'navy'> = {
   DRAFT: 'gray', ORDERED: 'navy', PARTIALLY_RECEIVED: 'amber', RECEIVED: 'green', CANCELLED: 'red',
@@ -25,7 +26,9 @@ export default function PurchasesPage() {
   const { activeShopId, loading: shopLoading } = useShop();
   const { t } = useI18n();
   const { toast } = useToast();
+  const { can } = usePermissions();
   const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [returns, setReturns] = useState<SupplierReturn[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -40,6 +43,18 @@ export default function PurchasesPage() {
   const [payTarget, setPayTarget] = useState<Purchase | null>(null);
   const [payForm, setPayForm] = useState({ amount: '', method: 'cash' });
   const [scanOpen, setScanOpen] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<Purchase | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+  const [returnTarget, setReturnTarget] = useState<Purchase | null>(null);
+  const [returnable, setReturnable] = useState<ReturnablePurchase | null>(null);
+  const [returnQtys, setReturnQtys] = useState<Record<string, string>>({});
+  const [returnReason, setReturnReason] = useState('');
+  const [returnLoading, setReturnLoading] = useState(false);
+  const [returning, setReturning] = useState(false);
+  const [settleTarget, setSettleTarget] = useState<SupplierReturn | null>(null);
+  const [settleNote, setSettleNote] = useState('');
+  const [settling, setSettling] = useState(false);
 
   const load = () => {
     if (!activeShopId) return;
@@ -48,11 +63,13 @@ export default function PurchasesPage() {
       apiClient.get<Purchase[]>(`/shops/${activeShopId}/purchases?limit=200`),
       apiClient.get<Supplier[]>(`/shops/${activeShopId}/suppliers?limit=200`),
       apiClient.get<Product[]>(`/shops/${activeShopId}/products?limit=300`),
+      apiClient.get<SupplierReturn[]>(`/shops/${activeShopId}/supplier-returns?limit=100`),
     ])
-      .then(([p, s, pr]) => {
+      .then(([p, s, pr, r]) => {
         setPurchases(p.data ?? []);
         setSuppliers(s.data ?? []);
         setProducts(pr.data ?? []);
+        setReturns(r.data ?? []);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -150,14 +167,105 @@ export default function PurchasesPage() {
     }
   };
 
-  const cancelPurchase = async (p: Purchase) => {
-    if (!window.confirm(`${t('cancel')}?`)) return;
+  const openReturn = async (p: Purchase) => {
+    setReturnTarget(p);
+    setReturnable(null);
+    setReturnQtys({});
+    setReturnReason('');
+    setReturnLoading(true);
     try {
-      await apiClient.put(`/purchases/${p.id}/cancel`);
-      toast(t('cancel'), 'success');
+      const res = await apiClient.get<ReturnablePurchase>(`/purchases/${p.id}/returnable`);
+      setReturnable(res.data ?? null);
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+      setReturnTarget(null);
+    } finally {
+      setReturnLoading(false);
+    }
+  };
+
+  const returnValue = returnable
+    ? returnable.items.reduce((sum, line) => {
+        const qty = Number(returnQtys[line.productId]) || 0;
+        return sum + qty * (line.unitCost || 0);
+      }, 0)
+    : 0;
+
+  const submitReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returnTarget || !returnable) return;
+    const reason = returnReason.trim();
+    if (reason.length < 3) {
+      toast(t('returnReasonRequired'), 'error');
+      return;
+    }
+    const items = Object.entries(returnQtys)
+      .map(([productId, qty]) => ({ productId, quantity: Number(qty) || 0 }))
+      .filter((i) => i.quantity > 0);
+    if (items.length === 0) {
+      toast(t('returnNothingSelected'), 'error');
+      return;
+    }
+    for (const item of items) {
+      const line = returnable.items.find((l) => l.productId === item.productId);
+      if (!line || item.quantity > line.remainingQuantity + 1e-9) {
+        toast(t('returnExceedsRemaining'), 'error');
+        return;
+      }
+    }
+
+    setReturning(true);
+    try {
+      await apiClient.post(`/purchases/${returnTarget.id}/return`, { reason, items });
+      toast(t('returnRecorded'), 'success');
+      setReturnTarget(null);
+      setReturnable(null);
+      setReturnQtys({});
+      setReturnReason('');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
+    } finally {
+      setReturning(false);
+    }
+  };
+
+  const submitSettle = async () => {
+    if (!settleTarget) return;
+    setSettling(true);
+    try {
+      await apiClient.post(`/supplier-returns/${settleTarget.id}/settle`, { note: settleNote.trim() || undefined });
+      toast(t('creditSettled'), 'success');
+      setSettleTarget(null);
+      setSettleNote('');
+      load();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setSettling(false);
+    }
+  };
+
+  const cancelBlockReason = (p: Purchase): string | null => {
+    if (p.status === 'CANCELLED') return t('alreadyCancelled');
+    if (p.status === 'RECEIVED' || p.status === 'PARTIALLY_RECEIVED') return t('cannotCancelReceived');
+    if ((p.amountPaid ?? 0) > 0 || p.paymentStatus === 'PARTIAL' || p.paymentStatus === 'PAID') return t('cannotCancelPaid');
+    return null;
+  };
+
+  const cancelPurchase = async () => {
+    if (!cancelTarget || cancelBlockReason(cancelTarget)) return;
+    setCancelling(true);
+    try {
+      await apiClient.put(`/purchases/${cancelTarget.id}/cancel`, { reason: cancelReason.trim() || undefined });
+      toast(t('cancel'), 'success');
+      setCancelTarget(null);
+      setCancelReason('');
+      load();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -187,6 +295,7 @@ export default function PurchasesPage() {
                 <th className="px-4 py-3">{t('date')}</th>
                 <th className="px-4 py-3 text-right">{t('total')}</th>
                 <th className="px-4 py-3 text-right">{t('paid')}</th>
+                <th className="px-4 py-3 text-right">{t('returned')}</th>
                 <th className="px-4 py-3">{t('status')}</th>
                 <th className="px-4 py-3">{t('payment')}</th>
                 <th className="px-4 py-3 text-right">{t('actions')}</th>
@@ -200,17 +309,21 @@ export default function PurchasesPage() {
                   <td className="px-4 py-3 text-muted-foreground">{formatDate(p.date)}</td>
                   <td className="px-4 py-3 text-right font-semibold">{formatCurrency(p.total)}</td>
                   <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(p.amountPaid)}</td>
+                  <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(p.returnedValue ?? 0)}</td>
                   <td className="px-4 py-3"><Pill tone={statusTone[p.status] ?? 'gray'}>{statusLabel(t, p.status)}</Pill></td>
                   <td className="px-4 py-3"><Pill tone={statusTone[p.paymentStatus] ?? 'gray'}>{statusLabel(t, p.paymentStatus)}</Pill></td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
-                    {(p.status === 'ORDERED' || p.status === 'PARTIALLY_RECEIVED') && (
+                    {can('purchases:create') && (p.status === 'ORDERED' || p.status === 'PARTIALLY_RECEIVED') && (
                       <button onClick={() => { setReceiveTarget(p); setReceiveAll(true); }} className="text-xs font-medium text-secondary hover:underline inline-flex items-center gap-1 mr-3"><PackageCheck size={13} /> {t('receiveStock')}</button>
                     )}
-                    {p.paymentStatus !== 'PAID' && p.status !== 'CANCELLED' && (
+                    {can('purchases:approve') && (p.status === 'RECEIVED' || p.status === 'PARTIALLY_RECEIVED') && (p.returnedValue ?? 0) < p.total - 0.001 && (
+                      <button onClick={() => openReturn(p)} className="text-xs font-medium text-warning hover:underline inline-flex items-center gap-1 mr-3"><RotateCcw size={13} /> {t('returnToSupplier')}</button>
+                    )}
+                    {can('purchases:approve') && p.paymentStatus !== 'PAID' && p.status !== 'CANCELLED' && (
                       <button onClick={() => { setPayTarget(p); setPayForm({ amount: String(p.total - p.amountPaid), method: 'cash' }); }} className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1 mr-3"><Banknote size={13} /> {t('recordPayment')}</button>
                     )}
-                    {(p.status === 'DRAFT' || p.status === 'ORDERED') && (
-                      <button onClick={() => cancelPurchase(p)} className="text-xs font-medium text-danger hover:underline inline-flex items-center gap-1"><X size={13} /> {t('cancel')}</button>
+                    {can('purchases:approve') && (p.status === 'DRAFT' || p.status === 'ORDERED') && (
+                      <button onClick={() => { setCancelTarget(p); setCancelReason(''); }} className="text-xs font-medium text-danger hover:underline inline-flex items-center gap-1"><X size={13} /> {t('cancel')}</button>
                     )}
                   </td>
                 </tr>
@@ -219,6 +332,57 @@ export default function PurchasesPage() {
           </table>
         </div></Reveal>
       )}
+
+      {/* Supplier returns history */}
+      <Reveal className="mt-6">
+        <div className="surface-card p-4">
+          <h2 className="mb-3 text-lg font-semibold text-foreground">{t('purchaseReturns')}</h2>
+          {returns.length === 0 ? (
+            <EmptyState message={t('noReturnsYet')} />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs uppercase tracking-wider text-subtle-foreground">
+                  <tr>
+                    <th className="px-3 py-2">{t('invoiceNo')}</th>
+                    <th className="px-3 py-2">{t('date')}</th>
+                    <th className="px-3 py-2">{t('supplier')}</th>
+                    <th className="px-3 py-2">{t('purchase')}</th>
+                    <th className="px-3 py-2 text-right">{t('returnValue')}</th>
+                    <th className="px-3 py-2 text-right">{t('supplierCredit')}</th>
+                    <th className="px-3 py-2">{t('refundStatus')}</th>
+                    <th className="px-3 py-2 text-right">{t('actions')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {returns.map((r) => (
+                    <tr key={r.id}>
+                      <td className="px-3 py-2 font-medium text-foreground">{r.reference}</td>
+                      <td className="px-3 py-2 text-muted-foreground">{formatDate(r.createdAt)}</td>
+                      <td className="px-3 py-2 text-muted-foreground">{r.supplier?.name ?? '—'}</td>
+                      <td className="px-3 py-2 text-muted-foreground">{r.purchase?.invoiceNo ?? '—'}</td>
+                      <td className="px-3 py-2 text-right font-medium">{formatCurrency(r.totalValue)}</td>
+                      <td className="px-3 py-2 text-right text-secondary">{formatCurrency(r.creditAmount)}</td>
+                      <td className="px-3 py-2">
+                        <Pill tone={r.refundStatus === 'PENDING' ? 'amber' : r.refundStatus === 'SETTLED' ? 'green' : 'gray'}>
+                          {r.refundStatus === 'PENDING' ? t('refundPending') : r.refundStatus === 'SETTLED' ? t('approved') : t('noRefundDue')}
+                        </Pill>
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {can('purchases:approve') && r.refundStatus === 'PENDING' && r.creditAmount > 0 && (
+                          <button onClick={() => { setSettleTarget(r); setSettleNote(''); }} className="text-xs font-medium text-secondary hover:underline">
+                            {t('settleCredit')}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </Reveal>
 
       {/* Create purchase */}
       <Modal open={createOpen} title={t('addPurchase')} onClose={() => setCreateOpen(false)} wide>
@@ -330,6 +494,171 @@ export default function PurchasesPage() {
           </div>
           <button type="submit" disabled={submitting} className="btn-navy w-full">{submitting ? t('loading') : t('save')}</button>
         </form>
+      </Modal>
+
+      {/* Cancel purchase confirmation */}
+      <Modal open={!!cancelTarget} title={t('cancelPurchaseTitle')} onClose={() => setCancelTarget(null)}>
+        {cancelTarget && (
+          <div className="space-y-4">
+            <dl className="space-y-1 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">{t('invoiceNo')}</dt>
+                <dd className="font-medium text-foreground">{cancelTarget.invoiceNo ?? cancelTarget.id}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">{t('supplier')}</dt>
+                <dd className="font-medium text-foreground">{cancelTarget.supplier?.name ?? '—'}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">{t('total')}</dt>
+                <dd className="font-semibold text-foreground">{formatCurrency(cancelTarget.total)}</dd>
+              </div>
+            </dl>
+
+            {cancelBlockReason(cancelTarget) ? (
+              <div className="rounded-lg border border-danger/25 bg-danger/10 px-3 py-2 text-sm text-danger">
+                {cancelBlockReason(cancelTarget)}
+              </div>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">{t('cancelPurchaseExplain')}</p>
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-foreground">{t('cancelReasonLabel')}</label>
+                  <textarea
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    className="input-field min-h-[72px]"
+                  />
+                </div>
+              </>
+            )}
+
+            <div className="flex gap-3">
+              <button onClick={() => setCancelTarget(null)} className="btn-outline flex-1">{t('close')}</button>
+              {!cancelBlockReason(cancelTarget) && (
+                <button
+                  onClick={cancelPurchase}
+                  disabled={cancelling}
+                  className="flex-1 rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                >
+                  {cancelling ? t('loading') : t('cancelPurchaseConfirm')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Return to supplier */}
+      <Modal open={!!returnTarget} title={t('returnToSupplier')} onClose={() => setReturnTarget(null)} wide>
+        {returnLoading || !returnable ? (
+          <p className="text-sm text-muted-foreground">{t('loading')}</p>
+        ) : (
+          <form onSubmit={submitReturn} className="space-y-4">
+            <dl className="grid grid-cols-1 gap-1 text-sm sm:grid-cols-3">
+              <div>
+                <dt className="text-subtle-foreground">{t('invoiceNo')}</dt>
+                <dd className="font-medium text-foreground">{returnable.purchase.invoiceNo ?? returnable.purchase.id}</dd>
+              </div>
+              <div>
+                <dt className="text-subtle-foreground">{t('supplier')}</dt>
+                <dd className="font-medium text-foreground">{returnable.purchase.supplier?.name ?? '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-subtle-foreground">{t('total')}</dt>
+                <dd className="font-medium text-foreground">{formatCurrency(returnable.purchase.total)}</dd>
+              </div>
+            </dl>
+
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/60 text-left text-xs uppercase tracking-wider text-subtle-foreground">
+                  <tr>
+                    <th className="px-3 py-2">{t('products')}</th>
+                    <th className="px-3 py-2 text-right">{t('receivedQuantity')}</th>
+                    <th className="px-3 py-2 text-right">{t('returnedQuantity')}</th>
+                    <th className="px-3 py-2 text-right">{t('remainingQuantity')}</th>
+                    <th className="px-3 py-2 text-right">{t('returnQuantity')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {returnable.items.filter((line) => line.remainingQuantity > 0).map((line) => (
+                    <tr key={line.productId}>
+                      <td className="px-3 py-2">
+                        <p className="font-medium text-foreground">{line.name ?? line.productId}</p>
+                        <p className="text-xs text-subtle-foreground">{formatCurrency(line.unitCost)} / {line.unitName ?? 'unit'}</p>
+                      </td>
+                      <td className="px-3 py-2 text-right text-muted-foreground">{line.receivedQuantity}</td>
+                      <td className="px-3 py-2 text-right text-muted-foreground">{line.returnedQuantity}</td>
+                      <td className="px-3 py-2 text-right font-medium">{line.remainingQuantity}</td>
+                      <td className="px-3 py-2 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          max={line.remainingQuantity}
+                          step="any"
+                          value={returnQtys[line.productId] ?? ''}
+                          onChange={(e) => setReturnQtys((prev) => ({ ...prev, [line.productId]: e.target.value }))}
+                          className="input-field w-24 text-right"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-sm font-medium text-foreground">{t('returnReason')}</label>
+              <textarea
+                required
+                value={returnReason}
+                onChange={(e) => setReturnReason(e.target.value)}
+                className="input-field min-h-[72px]"
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">{t('returnValue')}</span>
+              <span className="text-base font-semibold text-secondary">{formatCurrency(returnValue)}</span>
+            </div>
+
+            <div className="flex gap-3">
+              <button type="button" onClick={() => setReturnTarget(null)} className="btn-outline flex-1">{t('cancel')}</button>
+              <button type="submit" disabled={returning || returnValue <= 0} className="btn-navy flex-1 disabled:opacity-50">
+                {returning ? t('loading') : t('confirmReturn')}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <Modal open={!!settleTarget} title={t('settleCreditTitle')} onClose={() => setSettleTarget(null)}>
+        {settleTarget && (
+          <div className="space-y-4">
+            <dl className="space-y-1 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">{t('reference')}</dt>
+                <dd className="font-medium text-foreground">{settleTarget.reference}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">{t('supplierCredit')}</dt>
+                <dd className="font-semibold text-foreground">{formatCurrency(settleTarget.creditAmount)}</dd>
+              </div>
+            </dl>
+            <p className="text-sm text-muted-foreground">{t('settleCreditExplain')}</p>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-foreground">{t('settlementNote')}</label>
+              <textarea value={settleNote} onChange={(e) => setSettleNote(e.target.value)} className="input-field min-h-[72px]" />
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => setSettleTarget(null)} className="btn-outline flex-1">{t('cancel')}</button>
+              <button onClick={submitSettle} disabled={settling} className="btn-navy flex-1 disabled:opacity-50">
+                {settling ? t('loading') : t('settleCreditConfirm')}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <BarcodeScanner open={scanOpen} onClose={() => setScanOpen(false)} onScan={handleScan} />

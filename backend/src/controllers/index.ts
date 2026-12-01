@@ -7,6 +7,7 @@ import { customerService } from '../services/customer.service';
 import { expenseService } from '../services/expense.service';
 import { loanService } from '../services/loan.service';
 import { reportService } from '../services/report.service';
+import type { ReportPeriod } from '../utils/report-period';
 import { reportExportService } from '../services/report-export.service';
 import { syncService } from '../services/sync.service';
 import { auditService } from '../services/audit.service';
@@ -562,7 +563,7 @@ export class LoanController {
 export class ReportController {
   async sales(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await reportService.salesReport(req.params.shopId, req.query.from as string, req.query.to as string);
+      const data = await reportService.salesReport(req.params.shopId, (req.query.period as ReportPeriod) || 'month', req.query.from as string, req.query.to as string);
       res.json({ success: true, data, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
@@ -576,14 +577,14 @@ export class ReportController {
 
   async profit(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await reportService.profitReport(req.params.shopId, req.query.from as string, req.query.to as string);
+      const data = await reportService.profitReport(req.params.shopId, (req.query.period as ReportPeriod) || 'month', req.query.from as string, req.query.to as string);
       res.json({ success: true, data, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
 
   async expenses(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await reportService.expensesReport(req.params.shopId, req.query.from as string, req.query.to as string);
+      const data = await reportService.expensesReport(req.params.shopId, (req.query.period as ReportPeriod) || 'month', req.query.from as string, req.query.to as string);
       res.json({ success: true, data, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
@@ -604,21 +605,21 @@ export class ReportController {
 
   async cashFlow(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await reportService.cashFlowReport(req.params.shopId, req.query.from as string, req.query.to as string);
+      const data = await reportService.cashFlowReport(req.params.shopId, (req.query.period as ReportPeriod) || 'month', req.query.from as string, req.query.to as string);
       res.json({ success: true, data, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
 
   async employees(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await reportService.employeeReport(req.params.shopId, req.query.from as string, req.query.to as string);
+      const data = await reportService.employeeReport(req.params.shopId, (req.query.period as ReportPeriod) || 'month', req.query.from as string, req.query.to as string);
       res.json({ success: true, data, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
 
   async paymentMethods(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await reportService.paymentMethodsReport(req.params.shopId, req.query.from as string, req.query.to as string);
+      const data = await reportService.paymentMethodsReport(req.params.shopId, (req.query.period as ReportPeriod) || 'month', req.query.from as string, req.query.to as string);
       res.json({ success: true, data, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
@@ -629,6 +630,7 @@ export class ReportController {
         shopId: req.params.shopId,
         type: req.params.type,
         format: (req.query.format as string) || 'csv',
+        period: (req.query.period as ReportPeriod) || 'month',
         from: req.query.from as string,
         to: req.query.to as string,
       });
