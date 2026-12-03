@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
+import { expenseCategoryLabel } from '@/lib/i18n/labels';
 import { ProfitAnalytics, ReportPeriod } from '@/lib/types';
 import { localizeChartLabel } from '@/lib/i18n/chart';
 import { formatCurrency, errorMessage } from '@/lib/format';
@@ -19,7 +20,7 @@ import { Line, LineChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 
 export default function ProfitReportPage() {
   const { activeShopId, loading: shopLoading } = useShop();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const [period, setPeriod] = useState<ReportPeriod>('month');
   const [from, setFrom] = useState('');
@@ -136,7 +137,7 @@ export default function ProfitReportPage() {
                 <ul className="divide-y divide-border max-h-64 overflow-y-auto">
                   {(data?.expensesByCategory ?? []).map((e) => (
                     <li key={e.category} className="py-3 flex items-center justify-between">
-                      <span className="text-sm font-medium text-foreground capitalize">{e.category}</span>
+                      <span className="text-sm font-medium text-foreground">{expenseCategoryLabel(locale, e.category)}</span>
                       <span className="text-sm text-danger font-medium">{formatCurrency(e.total)}</span>
                     </li>
                   ))}
@@ -157,7 +158,7 @@ export default function ProfitReportPage() {
                       <th className="px-4 py-3 text-right">{t('quantity')}</th>
                       <th className="px-4 py-3 text-right">{t('revenue')}</th>
                       <th className="px-4 py-3 text-right">{t('cogs')}</th>
-                      <th className="px-4 py-3 text-right">{t('profit')}</th>
+                      <th className="px-4 py-3 text-right">{t('grossProfit')}</th>
                       <th className="px-4 py-3 text-right">{t('margin')}</th>
                     </tr>
                   </thead>

@@ -107,7 +107,7 @@ export default function EmployeeCustomersPage() {
                   <th className="px-4 py-3 font-semibold">{t('name')}</th>
                   <th className="px-4 py-3 font-semibold">{t('phone')}</th>
                   <th className="px-4 py-3 font-semibold">{t('email')}</th>
-                  <th className="px-4 py-3 text-right font-semibold">{t('outstandingCredit')}</th>
+                  <th className="px-4 py-3 text-right font-semibold">{t('debt')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">

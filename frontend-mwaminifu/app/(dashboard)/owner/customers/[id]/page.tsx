@@ -115,7 +115,7 @@ export default function CustomerProfilePage() {
                   {profile.notes && <p>{t('notes')}: {profile.notes}</p>}
                 </div>
               </div>
-              {profile.isBlacklisted ? <Pill tone="red">{t('blacklisted')}</Pill> : profile.outstandingBalance > 0 ? <Pill tone="amber">{t('credit')}</Pill> : <Pill tone="green">{t('active')}</Pill>}
+              {profile.isBlacklisted ? <Pill tone="red">{t('blacklisted')}</Pill> : profile.outstandingBalance > 0 ? <Pill tone="amber">{t('owed')}</Pill> : <Pill tone="green">{t('paidAll')}</Pill>}
             </div>
           </div></Reveal>
 

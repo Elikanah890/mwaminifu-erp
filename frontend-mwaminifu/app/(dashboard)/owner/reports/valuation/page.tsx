@@ -101,7 +101,7 @@ export default function ValuationReportPage() {
             <StaggerItem><StatsCard title={t('stockValue')} value={formatCurrency(s?.stockValue ?? 0)} tone="teal" icon={<Boxes size={20} />} sub={`(+) ${t('assets')}`} /></StaggerItem>
             <StaggerItem><StatsCard title={t('closingBalance')} value={formatCurrency(s?.cashBalance ?? 0)} tone="teal" icon={<Banknote size={20} />} sub={`(+) ${t('assets')}`} /></StaggerItem>
             <StaggerItem><StatsCard title={t('receivables')} value={formatCurrency(s?.creditReceivable ?? 0)} tone="gold" icon={<HandCoins size={20} />} sub={`(+) ${t('assets')}`} /></StaggerItem>
-            <StaggerItem><StatsCard title={t('loans')} value={formatCurrency(s?.loansOutstanding ?? 0)} tone="red" icon={<Landmark size={20} />} sub={`(−) ${t('liabilities')}`} /></StaggerItem>
+            <StaggerItem><StatsCard title={t('businessLoansOutstanding')} value={formatCurrency(s?.loansOutstanding ?? 0)} tone="red" icon={<Landmark size={20} />} sub={`(−) ${t('liabilities')}`} /></StaggerItem>
             <StaggerItem><StatsCard title={t('payables')} value={formatCurrency(s?.supplierPayables ?? 0)} tone="red" icon={<Wallet size={20} />} sub={`(−) ${t('liabilities')}`} /></StaggerItem>
           </Stagger>
 
@@ -124,7 +124,7 @@ export default function ValuationReportPage() {
                 {(data?.assets ?? []).map((a) => (
                   <div key={a.name}>
                     <div className="flex justify-between text-sm mb-1">
-                      <span className="font-medium text-foreground">{a.label}</span>
+                      <span className="font-medium text-foreground">{a.name === 'stock' ? t('stockValue') : a.name === 'cash' ? t('cashBalance') : a.name === 'credit' ? t('receivables') : a.label}</span>
                       <span className="text-secondary font-semibold">{formatCurrency(a.amount)}</span>
                     </div>
                     <div className="h-3 bg-muted-2 rounded-full overflow-hidden">
@@ -140,7 +140,7 @@ export default function ValuationReportPage() {
                 {(data?.liabilities ?? []).map((l) => (
                   <div key={l.name}>
                     <div className="flex justify-between text-sm mb-1">
-                      <span className="font-medium text-foreground">{l.label}</span>
+                      <span className="font-medium text-foreground">{l.name === 'loans' ? t('businessLoansOutstanding') : l.name === 'payables' ? t('payables') : l.label}</span>
                       <span className="text-danger font-semibold">{formatCurrency(l.amount)}</span>
                     </div>
                     <div className="h-3 bg-muted-2 rounded-full overflow-hidden">

@@ -65,7 +65,7 @@ export default function EmployeeEmployeesPage() {
                   <td className="px-4 py-3 font-medium text-foreground">{e.user?.name ?? '-'}</td>
                   <td className="px-4 py-3 text-muted-foreground">{e.user?.phone ?? e.user?.email ?? '-'}</td>
                   <td className="px-4 py-3 text-muted-foreground">{roleLabel(t, e.role)}</td>
-                  <td className="px-4 py-3"><StatusBadge active={e.isActive} activeLabel={t('active')} inactiveLabel={t('inactive')} /></td>
+                  <td className="px-4 py-3"><StatusBadge active={e.isActive} activeLabel={t('employeeActive')} inactiveLabel={t('inactive')} /></td>
                   <td className="px-4 py-3">
                     <button onClick={() => setDetail(e)} className="inline-flex items-center gap-1 text-xs font-medium text-secondary hover:underline">
                       <ShieldCheck size={14} /> {e.permissions?.length ?? 0}

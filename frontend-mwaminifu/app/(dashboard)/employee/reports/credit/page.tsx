@@ -65,7 +65,7 @@ export default function EmployeeCreditReportPage() {
               <tr>
                 <th className="px-4 py-3">{t('customer')}</th>
                 <th className="px-4 py-3">{t('phone')}</th>
-                <th className="px-4 py-3 text-right">{t('outstandingCredit')}</th>
+                <th className="px-4 py-3 text-right">{t('debt')}</th>
                 <th className="px-4 py-3 text-right">{t('creditLimit')}</th>
               </tr>
             </thead>

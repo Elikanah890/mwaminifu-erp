@@ -16,7 +16,7 @@ import { useBarcodeWedge } from '@/lib/hooks/useBarcodeWedge';
 import { useToast } from '@/components/Toast';
 import { motion } from '@/components/motion';
 import { Skeleton } from '@/components/Spinner';
-import { Trash2, Minus, Plus, ReceiptText, ScanBarcode, UserPlus, Eye, X, PackagePlus } from 'lucide-react';
+import { Trash2, Minus, Plus, ScanBarcode, UserPlus, Eye, X, PackagePlus } from 'lucide-react';
 
 const PAYMENT_METHODS: Array<{ id: string; label?: string; labelKey?: string }> = [
   { id: 'cash', labelKey: 'cash' },

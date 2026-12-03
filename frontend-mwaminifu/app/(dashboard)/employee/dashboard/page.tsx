@@ -127,7 +127,7 @@ export default function EmployeeDashboardPage() {
       <Stagger className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <StaggerItem><StatsCard title={t('shiftStatus')} value={isOpen ? t('open') : t('closed')} tone={isOpen ? 'teal' : 'gray'} icon={<Clock size={20} />} /></StaggerItem>
         <StaggerItem><StatsCard featured title={t('todaysSales')} value={formatCurrency(data?.todaySales ?? 0)} tone="teal" icon={<TrendingUp size={20} />} /></StaggerItem>
-        <StaggerItem><StatsCard title={t('transactionsCount')} value={formatNumber(data?.transactions ?? 0)} tone="navy" icon={<ShoppingCart size={20} />} /></StaggerItem>
+        <StaggerItem><StatsCard title={t('transactionsToday')} value={formatNumber(data?.transactions ?? 0)} tone="navy" icon={<ShoppingCart size={20} />} /></StaggerItem>
       </Stagger>
 
       <Stagger className="grid grid-cols-1 lg:grid-cols-2 gap-6">

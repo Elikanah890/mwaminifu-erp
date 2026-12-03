@@ -190,7 +190,7 @@ export default function OwnerEmployeesPage() {
                   <td className="px-4 py-3 font-medium text-foreground">{e.user?.name ?? '-'}</td>
                   <td className="px-4 py-3 text-muted-foreground">{e.user?.email ?? e.user?.phone ?? '-'}</td>
                   <td className="px-4 py-3 text-muted-foreground">{roleLabel(t, e.role)}</td>
-                  <td className="px-4 py-3"><StatusBadge active={e.isActive} activeLabel={t('active')} inactiveLabel={t('inactive')} /></td>
+                  <td className="px-4 py-3"><StatusBadge active={e.isActive} activeLabel={t('employeeActive')} inactiveLabel={t('inactive')} /></td>
                   <td className="px-4 py-3 text-muted-foreground">{formatDate(e.createdAt)}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-3">

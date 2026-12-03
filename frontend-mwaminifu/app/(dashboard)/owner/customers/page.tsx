@@ -174,7 +174,7 @@ export default function OwnerCustomersPage() {
               <tr>
                 <th className="px-4 py-3">{t('name')}</th>
                 <th className="px-4 py-3">{t('phone')}</th>
-                <th className="px-4 py-3 text-right">{t('outstandingCredit')}</th>
+                <th className="px-4 py-3 text-right">{t('debt')}</th>
                 <th className="px-4 py-3 text-right">{t('creditLimit')}</th>
                 <th className="px-4 py-3">{t('status')}</th>
                 <th className="px-4 py-3 text-right">{t('actions')}</th>
@@ -190,7 +190,7 @@ export default function OwnerCustomersPage() {
                   <td className="px-4 py-3 text-right font-semibold text-foreground">{formatCurrency(c.outstandingBalance)}</td>
                   <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(c.creditLimit ?? 0)}</td>
                   <td className="px-4 py-3">
-                    {c.isBlacklisted ? <Pill tone="red">{t('blacklisted')}</Pill> : c.outstandingBalance > 0 ? <Pill tone="amber">{t('credit')}</Pill> : <Pill tone="green">{t('active')}</Pill>}
+                    {c.isBlacklisted ? <Pill tone="red">{t('blacklisted')}</Pill> : c.outstandingBalance > 0 ? <Pill tone="amber">{t('owed')}</Pill> : <Pill tone="green">{t('paidAll')}</Pill>}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-3">

@@ -46,15 +46,15 @@ export default function EmployeeActivityPage() {
   }, [activeShopId, toast, can, period, from, to]);
 
   if (permsLoading) {
-    return <PageWrapper title={t('myActivity')}><SkeletonCard rows={6} /></PageWrapper>;
+    return <PageWrapper title={t('mySales')}><SkeletonCard rows={6} /></PageWrapper>;
   }
   if (!can('sales:view')) {
-    return <PageWrapper title={t('myActivity')}><AccessDenied /></PageWrapper>;
+    return <PageWrapper title={t('mySales')}><AccessDenied /></PageWrapper>;
   }
 
   if (shopLoading || loading) {
     return (
-      <PageWrapper title={t('myActivity')}>
+      <PageWrapper title={t('mySales')}>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <SkeletonCard rows={6} />
           <SkeletonCard rows={6} />
@@ -64,7 +64,7 @@ export default function EmployeeActivityPage() {
   }
 
   return (
-    <PageWrapper title={t('myActivity')} description={t('mySales')} breadcrumb={[t('employeePortal'), t('myActivity')]}>
+    <PageWrapper title={t('mySales')} description={t('salesHistory')} breadcrumb={[t('employeePortal'), t('mySales')]}>
       <PeriodSelector period={period} onChange={setPeriod} from={from} to={to} onFrom={setFrom} onTo={setTo} />
 
       <Stagger className="grid grid-cols-1 lg:grid-cols-2 gap-6">

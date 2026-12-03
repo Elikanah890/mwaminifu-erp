@@ -206,3 +206,31 @@ export function localizedErrorMessage(err: unknown, t: Translator): string {
   const message = e.error?.message ?? e.message;
   return message || t('errorGeneric');
 }
+
+
+const EXPENSE_CATEGORY_SW: Record<string, string> = {
+  Rent: 'Kodi',
+  Wages: 'Mishahara',
+  Transport: 'Usafirishaji',
+  Utilities: 'Huduma (maji, umeme)',
+  Restocking: 'Ununuzi wa bidhaa',
+  Food: 'Chakula',
+  Other: 'Nyingine',
+};
+
+/** Localized expense-category name for the selected locale. */
+export function expenseCategoryLabel(locale: string, value?: string | null): string {
+  if (!value) return '-';
+  if (locale !== 'sw') return value;
+  return EXPENSE_CATEGORY_SW[value] ?? value;
+}
+
+/** Localizes a cash-transaction note that starts with an expense category. */
+export function localizeCashNote(locale: string, note?: string | null): string {
+  if (!note) return '-';
+  if (locale !== 'sw') return note;
+  const [head, ...rest] = note.split(' — ');
+  const translated = EXPENSE_CATEGORY_SW[head.trim()];
+  if (!translated) return note;
+  return rest.length ? `${translated} — ${rest.join(' — ')}` : translated;
+}

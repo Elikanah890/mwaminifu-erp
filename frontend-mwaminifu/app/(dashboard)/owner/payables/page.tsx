@@ -60,7 +60,7 @@ export default function PayablesPage() {
             <tbody className="divide-y divide-border">
               {data.items.map((p) => (
                 <tr key={p.purchaseId} className="hover:bg-muted transition-colors hover:shadow-[inset_3px_0_0_var(--secondary)]">
-                  <td className="px-4 py-3 font-medium text-foreground">{p.supplier}</td>
+                  <td className="px-4 py-3 font-medium text-foreground">{p.supplier === 'Unknown' ? t('unknownSupplier') : p.supplier}</td>
                   <td className="px-4 py-3 text-muted-foreground">{p.invoiceNo ?? '-'}</td>
                   <td className="px-4 py-3 text-muted-foreground">{formatDate(p.date)}</td>
                   <td className="px-4 py-3 text-muted-foreground">{formatDate(p.dueDate)}</td>

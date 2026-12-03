@@ -400,7 +400,6 @@ export default function OwnerExpensesPage() {
           <Stagger className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
             <StaggerItem><StatsCard title={t('injections')} value={formatCurrency(capitalSummary?.injections ?? 0)} tone="teal" icon={<TrendingUp size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('drawings')} value={formatCurrency(capitalSummary?.drawings ?? 0)} tone="red" icon={<TrendingDown size={20} />} /></StaggerItem>
-            <StaggerItem><StatsCard title={t('net')} value={formatCurrency(capitalSummary?.net ?? 0)} tone="navy" /></StaggerItem>
           </Stagger>
           {capitalLoading ? (
             <SkeletonTable rows={5} />

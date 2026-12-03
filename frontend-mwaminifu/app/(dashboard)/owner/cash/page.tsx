@@ -6,7 +6,7 @@ import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { CashTransaction, CashSummary } from '@/lib/types';
 import { formatCurrency, formatDateTime, errorMessage } from '@/lib/format';
-import { cashTypeLabel } from '@/lib/i18n/labels';
+import { cashTypeLabel, localizeCashNote } from '@/lib/i18n/labels';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonTable, SkeletonCard, EmptyState } from '@/components/Spinner';
 import { Stagger, StaggerItem, Reveal } from '@/components/motion';
@@ -20,7 +20,7 @@ const TYPES = ['OPENING', 'WITHDRAWAL', 'DEPOSIT', 'ADJUSTMENT'];
 
 export default function CashPage() {
   const { activeShopId, loading: shopLoading } = useShop();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const [transactions, setTransactions] = useState<CashTransaction[]>([]);
   const [summary, setSummary] = useState<CashSummary | null>(null);
@@ -70,7 +70,7 @@ export default function CashPage() {
     <PageWrapper
       title={t('cashManagement')}
       description={t('cashManagement')}
-      breadcrumb={[t('businessOwner'), t('finance'), t('cash')]}
+      breadcrumb={[t('businessOwner'), t('finance'), t('cashInOut')]}
       actions={<button onClick={() => setModalOpen(true)} className="btn-navy inline-flex items-center gap-2"><Plus size={16} /> {t('add')}</button>}
     >
       {shopLoading || loading ? (
@@ -102,7 +102,7 @@ export default function CashPage() {
                     <tr key={tx.id} className="hover:bg-muted transition-colors hover:shadow-[inset_3px_0_0_var(--secondary)]">
                       <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{formatDateTime(tx.createdAt)}</td>
                       <td className="px-4 py-3"><Pill tone={tx.amount >= 0 ? 'green' : 'red'}>{cashTypeLabel(t, tx.type)}</Pill></td>
-                      <td className="px-4 py-3 text-muted-foreground">{tx.note ?? '-'}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{localizeCashNote(locale, tx.note)}</td>
                       <td className={`px-4 py-3 text-right font-semibold ${tx.amount >= 0 ? 'text-secondary' : 'text-danger'}`}>{tx.amount >= 0 ? '+' : ''}{formatCurrency(tx.amount)}</td>
                     </tr>
                   ))}

@@ -240,7 +240,7 @@ export default function OwnerDashboardPage() {
         <StaggerItem><StatsCard featured title={t('todaysSales')} value={formatCurrency(dash?.todaySales ?? 0)} tone="teal" icon={<ShoppingCart size={20} />} sub={`${t('transactionsCount')}: ${formatNumber(dash?.transactionsToday ?? 0)}`} trend={cmp ? { value: cmp.sales.yesterday, label: t('vsYesterday') } : undefined} href="/owner/sales/history" /></StaggerItem>
         <StaggerItem><StatsCard title={t('netProfit')} value={formatCurrency(dash?.todayProfit ?? 0)} tone="navy" icon={<TrendingUp size={20} />} sub={t('grossProfit')} trend={cmp ? { value: cmp.profit.yesterday, label: t('vsYesterday') } : undefined} href="/owner/reports/profit" /></StaggerItem>
         <StaggerItem><StatsCard title={t('remainingCashBalance')} value={formatCurrency(dash?.cashBalance ?? 0)} tone="green" icon={<Coins size={20} />} trend={cmp ? { value: cmp.cash.week, label: t('vsLastWeek') } : undefined} href="/owner/cash" /></StaggerItem>
-        <StaggerItem><StatsCard title={t('businessLoansOutstanding')} value={formatCurrency(dash?.businessLoansOutstanding ?? 0)} tone="gold" icon={<Landmark size={20} />} sub={t('outstandingLoans')} trend={cmp ? { value: cmp.loans.week, label: t('vsLastWeek') } : undefined} href="/owner/loans" /></StaggerItem>
+        <StaggerItem><StatsCard title={t('businessLoansOutstanding')} value={formatCurrency(dash?.businessLoansOutstanding ?? 0)} tone="gold" icon={<Landmark size={20} />} trend={cmp ? { value: cmp.loans.week, label: t('vsLastWeek') } : undefined} href="/owner/loans" /></StaggerItem>
       </Stagger>
 
       <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
@@ -386,7 +386,7 @@ export default function OwnerDashboardPage() {
                   <th className="py-2 pr-3">#</th>
                   <th className="py-2 pr-3">{t('products')}</th>
                   <th className="py-2 pr-3 text-right">{t('revenue')}</th>
-                  <th className="py-2 pr-3 text-right">{t('profit')}</th>
+                  <th className="py-2 pr-3 text-right">{t('grossProfit')}</th>
                   <th className="py-2 text-right">{t('trend')}</th>
                 </tr>
               </thead>
