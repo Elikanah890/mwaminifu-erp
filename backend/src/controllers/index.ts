@@ -7,7 +7,7 @@ import { customerService } from '../services/customer.service';
 import { expenseService } from '../services/expense.service';
 import { loanService } from '../services/loan.service';
 import { reportService } from '../services/report.service';
-import { isReportPeriod, resolveReportRange } from '../utils/report-period';
+import { isReportPeriod } from '../utils/report-period';
 import type { ReportPeriod } from '../utils/report-period';
 import { reportExportService } from '../services/report-export.service';
 import { syncService } from '../services/sync.service';

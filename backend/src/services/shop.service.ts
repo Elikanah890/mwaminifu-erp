@@ -255,10 +255,6 @@ export class ShopService {
       where: { shopId },
       select: { type: true, amount: true, createdAt: true },
     });
-    const capitalNet = capitalTx.reduce(
-      (s, t) => s + (t.type === 'INJECTION' ? t.amount : -t.amount),
-      0
-    );
 
     // ---- Windowed sales / cogs / expenses (today, yesterday, week, prev week) ----
     const sumIn = <T,>(arr: T[], at: (t: T) => Date, val: (t: T) => number, start: Date, end: Date) =>
