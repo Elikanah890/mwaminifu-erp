@@ -192,12 +192,13 @@ export default function OwnerDashboardPage() {
                 <Building2 size={14} /> {t('businessValuation')}
               </p>
               <p className="mt-2 text-4xl font-bold tabular-nums text-secondary">{formatCurrency(dash?.netBusinessValue ?? 0)}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{t('netBusinessValue')} = {t('stockValue')} + {t('cashBalance')} + {t('customerCreditReceivable')} − {t('businessLoansOutstanding')}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{t('netBusinessValue')} = {t('stockValue')} + {t('cashBalance')} + {t('customerCreditReceivable')} − {t('payables')} − {t('businessLoansOutstanding')}</p>
             </div>
-            <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm sm:grid-cols-4 lg:min-w-[430px]">
+            <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm sm:grid-cols-5 lg:min-w-[520px]">
               <Metric label={t('stockValue')} value={formatCurrency(dash?.stockValue ?? inventory?.summary.totalValue ?? 0)} />
               <Metric label={t('cashBalance')} value={formatCurrency(dash?.cashBalance ?? 0)} />
               <Metric label={t('customerCreditReceivable')} value={formatCurrency(dash?.customerCreditReceivable ?? 0)} />
+              <Metric label={t('payables')} value={formatCurrency(dash?.supplierPayables ?? 0)} negative />
               <Metric label={t('businessLoansOutstanding')} value={formatCurrency(dash?.businessLoansOutstanding ?? 0)} negative />
             </div>
           </div>
@@ -238,7 +239,7 @@ export default function OwnerDashboardPage() {
       {/* KPIs */}
       <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <StaggerItem><StatsCard featured title={t('todaysSales')} value={formatCurrency(dash?.todaySales ?? 0)} tone="teal" icon={<ShoppingCart size={20} />} sub={`${t('transactionsCount')}: ${formatNumber(dash?.transactionsToday ?? 0)}`} trend={cmp ? { value: cmp.sales.yesterday, label: t('vsYesterday') } : undefined} href="/owner/sales/history" /></StaggerItem>
-        <StaggerItem><StatsCard title={t('netProfit')} value={formatCurrency(dash?.todayProfit ?? 0)} tone="navy" icon={<TrendingUp size={20} />} sub={t('grossProfit')} trend={cmp ? { value: cmp.profit.yesterday, label: t('vsYesterday') } : undefined} href="/owner/reports/profit" /></StaggerItem>
+        <StaggerItem><StatsCard title={t('netProfitToday')} value={formatCurrency(dash?.todayProfit ?? 0)} tone="navy" icon={<TrendingUp size={20} />} sub={t('afterAllExpenses')} trend={cmp ? { value: cmp.profit.yesterday, label: t('vsYesterday') } : undefined} href="/owner/reports/profit" /></StaggerItem>
         <StaggerItem><StatsCard title={t('remainingCashBalance')} value={formatCurrency(dash?.cashBalance ?? 0)} tone="green" icon={<Coins size={20} />} trend={cmp ? { value: cmp.cash.week, label: t('vsLastWeek') } : undefined} href="/owner/cash" /></StaggerItem>
         <StaggerItem><StatsCard title={t('businessLoansOutstanding')} value={formatCurrency(dash?.businessLoansOutstanding ?? 0)} tone="gold" icon={<Landmark size={20} />} trend={cmp ? { value: cmp.loans.week, label: t('vsLastWeek') } : undefined} href="/owner/loans" /></StaggerItem>
       </Stagger>

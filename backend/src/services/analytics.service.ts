@@ -2,6 +2,7 @@ import prisma from '../config/database';
 
 import { resolveReportRange, ReportPeriod, eatDateKey, eatDayOfMonth, eatMonthLabel } from '../utils/report-period';
 import { computeCogs, computeProfitSummary } from '../utils/profit';
+import { financialsService } from './financials.service';
 
 export type Period = ReportPeriod;
 
@@ -136,20 +137,6 @@ export class AnalyticsService {
       _sum: { quantity: true },
     });
     return new Map<string, number>(rows.map((r) => [r.productId, r._sum.quantity || 0]));
-  }
-
-  /** Credit receivable reconstructed from the credit ledger up to `asOf`. */
-  private async creditReceivableAsOf(shopId: string, asOf: Date) {
-    const entries = await prisma.creditLedgerEntry.findMany({
-      where: { customer: { shopId, isArchived: false }, createdAt: { lte: asOf } },
-      orderBy: { createdAt: 'desc' },
-      select: { customerId: true, balanceAfter: true },
-    });
-    const latest = new Map<string, number>();
-    for (const entry of entries) {
-      if (!latest.has(entry.customerId)) latest.set(entry.customerId, entry.balanceAfter);
-    }
-    return [...latest.values()].reduce((sum, value) => sum + Math.max(0, value), 0);
   }
 
   async inventory(shopId: string, asOf?: Date) {
@@ -289,92 +276,13 @@ export class AnalyticsService {
   }
 
   async valuation(shopId: string, asOf?: Date) {
-    const products = await prisma.product.findMany({
-      where: { shopId, isActive: true },
-      select: { id: true, costPrice: true, stockQuantity: true },
-    });
-    const delta = asOf ? await this.stockDeltaAfter(shopId, asOf) : null;
-    const stockValue = products.reduce(
-      (sum, p) => sum + p.costPrice * Math.max(0, p.stockQuantity - (delta?.get(p.id) || 0)),
-      0
-    );
-
-    const [cashIn, creditReceivable, loansOutstanding, purchases] = await Promise.all([
-      prisma.cashTransaction.aggregate({
-        where: { shopId, ...(asOf ? { createdAt: { lte: asOf } } : {}) },
-        _sum: { amount: true },
-      }),
-      asOf
-        ? this.creditReceivableAsOf(shopId, asOf)
-        : prisma.customer
-            .aggregate({ where: { shopId, isArchived: false }, _sum: { outstandingBalance: true } })
-            .then((r) => r._sum.outstandingBalance || 0),
-      asOf
-        ? prisma.loan
-            .findMany({
-              where: { shopId, deletedAt: null, createdAt: { lte: asOf } },
-              select: {
-                amount: true,
-                repayments: { where: { repaymentDate: { lte: asOf } }, select: { amount: true } },
-              },
-            })
-            .then((loans) =>
-              loans.reduce(
-                (sum, loan) =>
-                  sum + Math.max(0, loan.amount - loan.repayments.reduce((s, r) => s + r.amount, 0)),
-                0
-              )
-            )
-        : prisma.loan
-            .aggregate({ where: { shopId, status: 'ACTIVE' }, _sum: { remainingBalance: true } })
-            .then((r) => r._sum.remainingBalance || 0),
-      // Payment dates are not stored for non-cash supplier payments, so supplier
-      // payables always reflect current recorded balances (flagged in the UI).
-      prisma.purchase.findMany({
-        where: { shopId, deletedAt: null, paymentStatus: { in: ['UNPAID', 'PARTIAL'] }, status: { not: 'CANCELLED' } },
-        select: { total: true, amountPaid: true, returnedValue: true },
-      }),
-    ]);
-
-    const cashBalance = cashIn._sum.amount || 0;
-    const supplierPayables = purchases.reduce(
-      (s, p) => s + Math.max(0, p.total - p.amountPaid - (p.returnedValue || 0)),
-      0
-    );
-
-    const totalAssets = stockValue + Math.max(0, cashBalance) + creditReceivable;
-    const totalLiabilities = loansOutstanding + supplierPayables;
-    const net = totalAssets - totalLiabilities;
-
-    return {
-      summary: {
-        asOf: asOf ? asOf.toISOString() : null,
-        payablesAreCurrent: Boolean(asOf),
-        stockValue,
-        cashBalance,
-        creditReceivable,
-        loansOutstanding,
-        supplierPayables,
-        totalAssets,
-        totalLiabilities,
-        net,
-      },
-      assets: [
-        { name: 'stock', label: 'Stock Value', amount: stockValue },
-        { name: 'cash', label: 'Cash Balance', amount: Math.max(0, cashBalance) },
-        { name: 'credit', label: 'Credit Receivable', amount: creditReceivable },
-      ],
-      liabilities: [
-        { name: 'loans', label: 'Loans Outstanding', amount: loansOutstanding },
-        { name: 'payables', label: 'Supplier Payables', amount: supplierPayables },
-      ],
-    };
+    return financialsService.getValuation(shopId, asOf);
   }
 
   async financeOverview(shopId: string, period: Period = 'month', from?: string, to?: string) {
     const { from: fromDate, to: toDate } = this.resolveRange(period, from, to);
 
-    const [sales, saleItems, expenses, cash, credit, loans, payables] = await Promise.all([
+    const [sales, saleItems, expenses, cashBalance, credit, loans, supplierPayables] = await Promise.all([
       prisma.sale.aggregate({
         where: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } },
         _sum: { grandTotal: true },
@@ -387,20 +295,18 @@ export class AnalyticsService {
         where: { shopId, expenseDate: { gte: fromDate, lte: toDate } },
         _sum: { amount: true },
       }),
-      prisma.cashTransaction.aggregate({ where: { shopId }, _sum: { amount: true } }),
+      financialsService.getCashBalance(shopId),
       prisma.customer.aggregate({ where: { shopId, isArchived: false }, _sum: { outstandingBalance: true } }),
       prisma.loan.aggregate({ where: { shopId, status: 'ACTIVE' }, _sum: { remainingBalance: true } }),
-      prisma.purchase.findMany({ where: { shopId, deletedAt: null, paymentStatus: { in: ['UNPAID', 'PARTIAL'] }, status: { not: 'CANCELLED' } }, select: { total: true, amountPaid: true, returnedValue: true } }),
+      financialsService.getSupplierPayables(shopId),
     ]);
 
     const revenue = sales._sum.grandTotal || 0;
     const totalExpenses = expenses._sum.amount || 0;
     const cogs = computeCogs(saleItems);
     const profit = computeProfitSummary(revenue, cogs, totalExpenses);
-    const cashBalance = cash._sum.amount || 0;
     const receivables = credit._sum.outstandingBalance || 0;
     const outstandingLoans = loans._sum.remainingBalance || 0;
-    const supplierPayables = payables.reduce((s, p) => s + Math.max(0, p.total - p.amountPaid - (p.returnedValue || 0)), 0);
 
     // Uses the same Revenue − COGS − Operating Expenses definition as the
     // Profit report / Reports Overview, so both agree for the same period.

@@ -95,9 +95,31 @@ export default function EmployeeActivityPage() {
         </StaggerItem>
 
         <StaggerItem>
-          <ChartWrapper title={t('shifts')} subtitle={t('myActivity')}>
+          <ChartWrapper title={t('shifts')} subtitle={t('currentShift')}>
+            {activity?.activeShift ? (
+              <div className="mb-3 space-y-1 rounded-lg border border-border p-3 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{t('shiftOpenedAt')}</span>
+                  <span className="font-medium text-foreground">{formatDateTime(activity.activeShift.startedAt)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{t('openingBalance')}</span>
+                  <span className="font-medium text-foreground">{formatCurrency(activity.activeShift.openingCashBalance)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{t('shiftSales')}</span>
+                  <span className="font-medium text-secondary">{formatCurrency(activity.activeShiftSales?.total ?? 0)}</span>
+                </div>
+                <div className="pt-1">
+                  <Pill tone="green">{t('shiftInProgress')}</Pill>
+                </div>
+              </div>
+            ) : (
+              <p className="mb-3 text-sm text-subtle-foreground">{t('noActiveShift')}</p>
+            )}
+
             {!activity || activity.shifts.length === 0 ? (
-              <EmptyState message={t('noData')} />
+              activity?.activeShift ? null : <EmptyState message={t('noData')} />
             ) : (
               <ul className="divide-y divide-border max-h-[60vh] overflow-y-auto">
                 {activity.shifts.map((s) => (

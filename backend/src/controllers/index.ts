@@ -97,6 +97,9 @@ export class SaleController {
       const tracksShift = permissions.has('shift:view') || permissions.has('shift:open') || permissions.has('shift:close');
       const sale = await saleService.createSale(req.params.shopId, req.user!.userId, req.body, {
         requireOpenShift: req.user!.role === 'EMPLOYEE' && tracksShift,
+        creditLimitOverride: req.body.overrideCreditLimit === true,
+        actorRole: req.user!.role,
+        actorPermissions: Array.from(permissions),
       });
       res.status(201).json({ success: true, data: sale, message: 'Sale completed', timestamp: new Date().toISOString() });
     } catch (error) { next(error); }

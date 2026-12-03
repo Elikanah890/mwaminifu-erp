@@ -58,6 +58,7 @@ export const createSaleSchema = z.object({
   clientId: z.string().optional(),
   isOffline: z.boolean().optional(),
   allowNegativeStock: z.boolean().optional(),
+  overrideCreditLimit: z.boolean().optional(),
 });
 
 export const createProductSchema = z.object({

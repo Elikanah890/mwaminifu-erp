@@ -234,3 +234,47 @@ export function localizeCashNote(locale: string, note?: string | null): string {
   if (!translated) return note;
   return rest.length ? `${translated} — ${rest.join(' — ')}` : translated;
 }
+
+
+/** Localized cash-transaction description with product/supplier/customer context. */
+export function cashTransactionDescription(
+  t: Translator,
+  locale: string,
+  tx: {
+    type: string;
+    note?: string | null;
+    context?: {
+      kind?: string;
+      reference?: string | null;
+      customerName?: string | null;
+      supplierName?: string | null;
+      lender?: string | null;
+      productNames?: string[];
+    } | null;
+  }
+): string {
+  const ctx = tx.context;
+  const ref = ctx?.reference ? ` (${ctx.reference})` : '';
+  const withProducts = (base: string) => {
+    const names = (ctx?.productNames ?? []).filter(Boolean);
+    return names.length ? `${base} – ${names.join(', ')}${ref}` : `${base}${ref}`;
+  };
+  switch (ctx?.kind) {
+    case 'SALE':
+      return withProducts(t('cashSaleDesc'));
+    case 'SALE_VOID':
+      return withProducts(t('voidedSaleDesc'));
+    case 'PURCHASE': {
+      const parts = [ctx?.supplierName, (ctx?.productNames ?? []).join(', ')].filter(Boolean).join(' – ');
+      return parts ? `${t('purchasePaymentDesc')} – ${parts}${ref}` : `${t('purchasePaymentDesc')}${ref}`;
+    }
+    case 'LOAN_REPAYMENT':
+      return `${t('loanRepaymentDesc')}${ctx?.lender ? ` – ${ctx.lender}` : ''}${ref}`;
+    case 'LOAN_RECEIVED':
+      return `${t('loanReceivedDesc')}${ctx?.lender ? ` – ${ctx.lender}` : ''}${ref}`;
+    case 'CREDIT_PAYMENT':
+      return `${t('creditRepaymentDesc')}${ctx?.customerName ? ` – ${ctx.customerName}` : ''}${ref}`;
+    default:
+      return localizeCashNote(locale, tx.note);
+  }
+}

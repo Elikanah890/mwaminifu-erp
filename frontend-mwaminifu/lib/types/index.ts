@@ -641,6 +641,7 @@ export interface ShopDashboard {
   cashBalance?: number;
   customerCreditReceivable?: number;
   businessLoansOutstanding?: number;
+  supplierPayables?: number;
   netBusinessValue?: number;
   valuationTrend?: Array<{ date: string; total: number; iso?: string }>;
   comparisons?: DashboardComparisons;
@@ -830,6 +831,15 @@ export interface StockMovement {
   createdAt: string;
 }
 
+export interface CashTransactionContext {
+  kind: 'SALE' | 'SALE_VOID' | 'PURCHASE' | 'LOAN_REPAYMENT' | 'LOAN_RECEIVED' | 'CREDIT_PAYMENT';
+  reference?: string | null;
+  customerName?: string | null;
+  supplierName?: string | null;
+  lender?: string | null;
+  productNames?: string[];
+}
+
 export interface CashTransaction {
   id: string;
   shopId: string;
@@ -838,6 +848,7 @@ export interface CashTransaction {
   reference?: string | null;
   note?: string | null;
   user?: { name: string } | null;
+  context?: CashTransactionContext | null;
   createdAt: string;
 }
 
@@ -1109,6 +1120,8 @@ export interface EmployeeActivityResult {
   summary: EmployeeActivitySummary;
   sales: SaleListItem[];
   shifts: Shift[];
+  activeShift?: Shift | null;
+  activeShiftSales?: { total: number; transactions: number } | null;
 }
 
 export interface FinanceOverview {

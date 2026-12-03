@@ -437,6 +437,27 @@ export default function PosScreen({ shopId }: { shopId: string }) {
       return;
     }
 
+    let overrideCreditLimit = false;
+    if (useCredit && customerId) {
+      const creditAmount = effectivePayments
+        .filter((p) => p.method === 'credit')
+        .reduce((sum, p) => sum + p.amount, 0);
+      const customer = customers.find((c) => c.id === customerId);
+      const limit = customer?.creditLimit ?? 0;
+      const debt = customer?.outstandingBalance ?? 0;
+      if (customer && limit > 0 && debt + creditAmount > limit + 0.005) {
+        const warning = t('creditLimitWarning')
+          .replace('{limit}', formatCurrency(limit))
+          .replace('{debt}', formatCurrency(debt));
+        if (!can('credit:writeoff')) {
+          toast(warning, 'error');
+          return;
+        }
+        if (!window.confirm(`${warning}\n\n${t('overrideCreditConfirm')}`)) return;
+        overrideCreditLimit = true;
+      }
+    }
+
     setSubmitting(true);
     try {
       const res = await apiClient.post<Record<string, unknown>>(`/shops/${shopId}/sales`, {
@@ -452,6 +473,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
         })),
         discount: discount || undefined,
         payments: effectivePayments,
+        ...(overrideCreditLimit ? { overrideCreditLimit: true } : {}),
       });
       const receiptData = (res.data ?? null) as Record<string, unknown> | null;
       const receiptItems = Array.isArray(receiptData?.items)

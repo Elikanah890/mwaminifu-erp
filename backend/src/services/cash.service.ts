@@ -1,6 +1,7 @@
 import prisma from '../config/database';
 import { Prisma } from '@prisma/client';
 import { auditService } from './audit.service';
+import { financialsService } from './financials.service';
 
 const CASH_TYPES = [
   'OPENING', 'SALE', 'PURCHASE', 'EXPENSE', 'WITHDRAWAL', 'DEPOSIT',
@@ -33,7 +34,132 @@ export class CashService {
       prisma.cashTransaction.count({ where }),
     ]);
 
-    return { transactions, total, page, limit };
+    const enriched = await this.enrichTransactions(shopId, transactions);
+    return { transactions: enriched, total, page, limit };
+  }
+
+  /**
+   * Attaches structured context to each transaction so the UI can render a
+   * localized description with products / supplier / customer / lender.
+   */
+  private async enrichTransactions(shopId: string, transactions: Array<Record<string, any>>) {
+    const saleRefs = new Set<string>();
+    const purchaseRefs = new Set<string>();
+    const loanRefs = new Set<string>();
+    const creditRefs = new Set<string>();
+
+    const isSaleReverse = (t: Record<string, any>) =>
+      t.type === 'REFUND' || /^(VOID|REFUND)/i.test(String(t.note || ''));
+
+    for (const t of transactions) {
+      const ref = t.reference ? String(t.reference) : '';
+      if (!ref) continue;
+      if (t.type === 'SALE' || isSaleReverse(t)) saleRefs.add(ref);
+      else if (t.type === 'PURCHASE') purchaseRefs.add(ref);
+      else if (t.type === 'LOAN_DISBURSEMENT' || t.type === 'LOAN_REPAYMENT') loanRefs.add(ref);
+      else if (t.type === 'CREDIT_COLLECTION') creditRefs.add(ref);
+    }
+
+    const [sales, purchases, loans, loanRepayments, creditPayments] = await Promise.all([
+      saleRefs.size
+        ? prisma.sale.findMany({
+            where: { shopId, receiptNumber: { in: [...saleRefs] } },
+            include: {
+              items: { include: { product: { select: { name: true } } } },
+              customer: { select: { name: true } },
+            },
+          })
+        : [],
+      purchaseRefs.size
+        ? prisma.purchase.findMany({
+            where: { shopId, OR: [{ invoiceNo: { in: [...purchaseRefs] } }, { id: { in: [...purchaseRefs] } }] },
+            include: { supplier: { select: { name: true } } },
+          })
+        : [],
+      loanRefs.size
+        ? prisma.loan.findMany({ where: { shopId, id: { in: [...loanRefs] } }, select: { id: true, lender: true } })
+        : [],
+      loanRefs.size
+        ? prisma.loanRepayment.findMany({
+            where: { id: { in: [...loanRefs] }, loan: { shopId } },
+            select: { id: true, loan: { select: { lender: true } } },
+          })
+        : [],
+      creditRefs.size
+        ? prisma.creditPayment.findMany({
+            where: { id: { in: [...creditRefs] }, customer: { shopId } },
+            select: { id: true, customer: { select: { name: true } } },
+          })
+        : [],
+    ]);
+
+    const purchaseProductIds = new Set<string>();
+    for (const purchase of purchases) {
+      const items = Array.isArray(purchase.items) ? (purchase.items as Array<{ productId?: string }>) : [];
+      for (const item of items) if (item.productId) purchaseProductIds.add(item.productId);
+    }
+    const products = purchaseProductIds.size
+      ? await prisma.product.findMany({
+          where: { shopId, id: { in: [...purchaseProductIds] } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const productNames = new Map(products.map((product) => [product.id, product.name]));
+
+    const saleByRef = new Map(sales.map((sale) => [sale.receiptNumber || '', sale]));
+    const purchaseByRef = new Map<string, (typeof purchases)[number]>();
+    for (const purchase of purchases) {
+      if (purchase.invoiceNo) purchaseByRef.set(purchase.invoiceNo, purchase);
+      purchaseByRef.set(purchase.id, purchase);
+    }
+    const lenderByRef = new Map<string, string>();
+    for (const loan of loans) lenderByRef.set(loan.id, loan.lender);
+    for (const repayment of loanRepayments) lenderByRef.set(repayment.id, repayment.loan.lender);
+    const creditByRef = new Map(creditPayments.map((payment) => [payment.id, payment]));
+
+    return transactions.map((tx) => {
+      const ref = tx.reference ? String(tx.reference) : '';
+      let context: Record<string, unknown> | null = null;
+
+      if (saleRefs.has(ref)) {
+        const sale = saleByRef.get(ref);
+        const names = (sale?.items || []).map((item: any) => {
+          const quantity = item.quantity ?? 0;
+          return `${item.product?.name ?? item.productId}${quantity ? ` (${quantity})` : ''}`;
+        });
+        context = {
+          kind: isSaleReverse(tx) ? 'SALE_VOID' : 'SALE',
+          reference: ref,
+          customerName: sale?.customer?.name ?? null,
+          productNames: names,
+        };
+      } else if (purchaseRefs.has(ref)) {
+        const purchase = purchaseByRef.get(ref);
+        const ids = Array.isArray(purchase?.items)
+          ? (purchase!.items as Array<{ productId?: string }>).map((i) => i.productId).filter(Boolean) as string[]
+          : [];
+        context = {
+          kind: 'PURCHASE',
+          reference: ref,
+          supplierName: purchase?.supplier?.name ?? null,
+          productNames: ids.map((id) => productNames.get(id)).filter(Boolean),
+        };
+      } else if (loanRefs.has(ref)) {
+        context = {
+          kind: tx.type === 'LOAN_REPAYMENT' ? 'LOAN_REPAYMENT' : 'LOAN_RECEIVED',
+          reference: ref,
+          lender: lenderByRef.get(ref) ?? null,
+        };
+      } else if (creditRefs.has(ref)) {
+        context = {
+          kind: 'CREDIT_PAYMENT',
+          reference: ref,
+          customerName: creditByRef.get(ref)?.customer?.name ?? null,
+        };
+      }
+
+      return { ...tx, context };
+    });
   }
 
   async getSummary(shopId: string) {
@@ -52,7 +178,9 @@ export class CashService {
       else totalOut += Math.abs(t.amount);
     }
 
-    const closingBalance = openingToday + totalIn - totalOut;
+    // Authoritative balance (cash ledger + owner capital), shared with the
+    // dashboard, finance overview and valuation.
+    const closingBalance = await financialsService.getCashBalance(shopId);
 
     return {
       openingBalance: openingToday,

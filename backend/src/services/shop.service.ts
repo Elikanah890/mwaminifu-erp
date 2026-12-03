@@ -1,4 +1,5 @@
 import prisma from '../config/database';
+import { financialsService } from './financials.service';
 import { settingsService } from './settings.service';
 
 function startOfDay(d: Date): Date {
@@ -215,8 +216,8 @@ export class ShopService {
 
     const [
       lowStockCount, activeLoansCount, customerCount, stockItemsAgg,
-      outstandingCredit, unclosedShifts, pendingExpenses, stockValueComputed,
-      sales14, items14, expenses14, cashAgg, loanOutstandingAgg,
+      unclosedShifts, pendingExpenses,
+      sales14, items14, expenses14,
     ] = await Promise.all([
       prisma.product.count({
         where: { shopId, isActive: true, stockQuantity: { lte: prisma.product.fields.reorderLevel } },
@@ -224,10 +225,8 @@ export class ShopService {
       prisma.loan.count({ where: { shopId, status: 'ACTIVE' } }),
       prisma.customer.count({ where: { shopId, isArchived: false } }),
       prisma.product.aggregate({ where: { shopId, isActive: true }, _sum: { stockQuantity: true } }),
-      prisma.customer.aggregate({ where: { shopId, isArchived: false }, _sum: { outstandingBalance: true } }),
       prisma.shift.count({ where: { shopId, isActive: true } }),
       prisma.expense.count({ where: { shopId, approvalStatus: 'PENDING' } }),
-      prisma.product.findMany({ where: { shopId, isActive: true }, select: { costPrice: true, stockQuantity: true } }),
       prisma.sale.findMany({
         where: { shopId, status: 'COMPLETED', saleDate: { gte: twoWeeksAgo, lt: tomorrow } },
         select: { grandTotal: true, saleDate: true },
@@ -240,15 +239,18 @@ export class ShopService {
         where: { shopId, approvalStatus: { not: 'REJECTED' }, expenseDate: { gte: twoWeeksAgo, lt: tomorrow } },
         select: { amount: true, expenseDate: true },
       }),
-      prisma.cashTransaction.aggregate({ where: { shopId }, _sum: { amount: true } }),
-      prisma.loan.aggregate({ where: { shopId, status: 'ACTIVE' }, _sum: { remainingBalance: true } }),
     ]);
 
-    const stockValue = stockValueComputed.reduce((s, p) => s + p.costPrice * p.stockQuantity, 0);
-    const customerCreditReceivable = outstandingCredit._sum.outstandingBalance || 0;
-    const businessLoansOutstanding = loanOutstandingAgg._sum.remainingBalance || 0;
+    // Authoritative balance-sheet figures (same service used by Reports → Valuation).
+    const valuation = await financialsService.getValuation(shopId);
+    const stockValue = valuation.summary.stockValue;
+    const customerCreditReceivable = valuation.summary.creditReceivable;
+    const businessLoansOutstanding = valuation.summary.loansOutstanding;
+    const supplierPayables = valuation.summary.supplierPayables;
+    const cashBalance = valuation.summary.cashBalance;
+    const netBusinessValue = valuation.summary.net;
 
-    // Capital injections/drawings are not part of the cash ledger, so add their net.
+    // Capital is used only for the cash trend comparison below.
     const capitalTx = await prisma.ownerCapitalTransaction.findMany({
       where: { shopId },
       select: { type: true, amount: true, createdAt: true },
@@ -257,9 +259,6 @@ export class ShopService {
       (s, t) => s + (t.type === 'INJECTION' ? t.amount : -t.amount),
       0
     );
-    const cashBalance = (cashAgg._sum.amount || 0) + capitalNet;
-
-    const netBusinessValue = stockValue + cashBalance + customerCreditReceivable - businessLoansOutstanding;
 
     // ---- Windowed sales / cogs / expenses (today, yesterday, week, prev week) ----
     const sumIn = <T,>(arr: T[], at: (t: T) => Date, val: (t: T) => number, start: Date, end: Date) =>
@@ -366,7 +365,7 @@ export class ShopService {
       return {
         date: dayStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
         iso: dayStart.toISOString().slice(0, 10),
-        total: Math.round(stockValue + cashTo + customerCreditReceivable - businessLoansOutstanding),
+        total: Math.round(stockValue + cashTo + customerCreditReceivable - businessLoansOutstanding - supplierPayables),
       };
     });
 
@@ -485,6 +484,7 @@ export class ShopService {
       cashBalance,
       customerCreditReceivable,
       businessLoansOutstanding,
+      supplierPayables,
       netBusinessValue,
       valuationTrend,
       comparisons,

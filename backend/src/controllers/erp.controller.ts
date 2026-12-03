@@ -544,6 +544,24 @@ export class EmployeeDashboardController {
         }),
       ]);
 
+      // The open shift is shown regardless of the selected report period.
+      const activeShift = await prisma.shift.findFirst({
+        where: { userId, shopId, isActive: true },
+        orderBy: { startedAt: 'desc' },
+      });
+      let activeShiftSales: { total: number; transactions: number } | null = null;
+      if (activeShift) {
+        const agg = await prisma.sale.aggregate({
+          where: { shopId, userId, shiftId: activeShift.id, status: 'COMPLETED' },
+          _sum: { grandTotal: true },
+          _count: { _all: true },
+        });
+        activeShiftSales = {
+          total: agg._sum.grandTotal || 0,
+          transactions: agg._count._all,
+        };
+      }
+
       res.json({
         success: true,
         data: {
@@ -558,6 +576,8 @@ export class EmployeeDashboardController {
           },
           sales,
           shifts,
+          activeShift,
+          activeShiftSales,
         },
         timestamp: new Date().toISOString(),
       });

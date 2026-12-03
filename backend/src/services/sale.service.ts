@@ -2,6 +2,8 @@ import prisma from '../config/database';
 import { Prisma } from '@prisma/client';
 import { generateReceiptNumber } from '../utils/otp.util';
 import { shopService } from './shop.service';
+import { auditService } from './audit.service';
+import { evaluateCreditLimit } from '../utils/credit-limit';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -27,7 +29,12 @@ export class SaleService {
       isOffline?: boolean;
       allowNegativeStock?: boolean;
     },
-    opts: { requireOpenShift?: boolean } = {}
+    opts: {
+      requireOpenShift?: boolean;
+      creditLimitOverride?: boolean;
+      actorRole?: string;
+      actorPermissions?: string[];
+    } = {}
   ) {
     await shopService.verifyShopAccess(shopId, userId);
 
@@ -62,6 +69,17 @@ export class SaleService {
     }
 
     let sale;
+    const creditOverride: {
+      details: {
+        customerId: string;
+        customerName: string;
+        creditLimit: number;
+        previousOutstanding: number;
+        creditAmount: number;
+        projectedOutstanding: number;
+        excess: number;
+      } | null;
+    } = { details: null };
     try {
     sale = await prisma.$transaction(async (tx) => {
       // A customer attached to a sale must belong to the same shop, otherwise
@@ -268,6 +286,47 @@ export class SaleService {
         };
       }
 
+      // Credit-limit enforcement. The customer row is locked so concurrent
+      // credit sales cannot both pass the check and exceed the limit.
+      if (data.customerId && creditPayment && creditPayment.amount > 0) {
+        await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${data.customerId} AND "shopId" = ${shopId} FOR UPDATE`;
+        const creditCustomer = await tx.customer.findFirst({
+          where: { id: data.customerId, shopId },
+          select: { id: true, name: true, creditLimit: true, outstandingBalance: true },
+        });
+        if (!creditCustomer) {
+          throw { status: 422, code: 'VALIDATION_ERROR', message: 'Customer does not belong to this shop' };
+        }
+        const overrideAllowed =
+          opts.creditLimitOverride === true &&
+          (opts.actorRole === 'BUSINESS_OWNER' ||
+            (opts.actorPermissions ?? []).includes('credit:writeoff'));
+        const creditCheck = evaluateCreditLimit({
+          creditLimit: creditCustomer.creditLimit,
+          outstandingBalance: creditCustomer.outstandingBalance,
+          creditAmount: creditPayment.amount,
+          overrideAllowed,
+        });
+        if (creditCheck.exceeds && !creditCheck.allowed) {
+          throw {
+            status: 422,
+            code: 'CREDIT_LIMIT_EXCEEDED',
+            message: `Credit limit exceeded. Limit ${creditCheck.limit}, current debt ${creditCustomer.outstandingBalance}, projected ${creditCheck.projected}. Owner approval is required.`,
+          };
+        }
+        if (creditCheck.exceeds && creditCheck.allowed) {
+          creditOverride.details = {
+            customerId: creditCustomer.id,
+            customerName: creditCustomer.name,
+            creditLimit: creditCheck.limit,
+            previousOutstanding: creditCustomer.outstandingBalance,
+            creditAmount: creditPayment.amount,
+            projectedOutstanding: creditCheck.projected,
+            excess: creditCheck.excess,
+          };
+        }
+      }
+
       const changeGiven = Math.max(0, shortfall);
 
       if (data.payments.length === 1) {
@@ -371,6 +430,29 @@ export class SaleService {
         if (existing) return existing;
       }
       throw err;
+    }
+
+    const overrideDetails = creditOverride.details;
+    if (overrideDetails) {
+      await auditService.logDetailed({
+        shopId,
+        userId,
+        action: 'CREDIT_LIMIT_OVERRIDE',
+        entity: 'Sale',
+        entityId: sale.id,
+        newValue: {
+          customerId: overrideDetails.customerId,
+          customerName: overrideDetails.customerName,
+          creditLimit: overrideDetails.creditLimit,
+          previousOutstanding: overrideDetails.previousOutstanding,
+          creditAmount: overrideDetails.creditAmount,
+          projectedOutstanding: overrideDetails.projectedOutstanding,
+          excess: overrideDetails.excess,
+          receiptNumber: sale.receiptNumber,
+          approvedBy: userId,
+          approvedAt: new Date().toISOString(),
+        },
+      });
     }
 
     return sale;

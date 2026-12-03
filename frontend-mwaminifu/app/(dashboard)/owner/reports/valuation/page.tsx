@@ -4,15 +4,14 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { ValuationAnalytics, ReportPeriod } from '@/lib/types';
-import { formatCurrency, errorMessage } from '@/lib/format';
+import { ValuationAnalytics } from '@/lib/types';
+import { formatCurrency, formatDate, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import ChartWrapper from '@/components/ChartWrapper';
 import { SkeletonCard } from '@/components/Spinner';
 import { Stagger, StaggerItem, Reveal } from '@/components/motion';
 import StatsCard from '@/components/StatsCard';
 import { useToast } from '@/components/Toast';
-import PeriodSelector from '@/components/PeriodSelector';
 import { Boxes, Banknote, HandCoins, Landmark, Wallet, Calculator, Download, FileText } from 'lucide-react';
 
 export default function ValuationReportPage() {
@@ -22,25 +21,17 @@ export default function ValuationReportPage() {
   const isEmployee = apiClient.getUser()?.role === 'EMPLOYEE';
   const [data, setData] = useState<ValuationAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
-  const [period, setPeriod] = useState<ReportPeriod>('today');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
 
   useEffect(() => {
     if (!activeShopId) return;
     let cancelled = false;
     setLoading(true);
-    const q = new URLSearchParams({ period });
-    if (period === 'custom') {
-      if (from) q.set('from', from);
-      if (to) q.set('to', to);
-    }
-    apiClient.get<ValuationAnalytics>(`/shops/${activeShopId}/analytics/valuation?${q.toString()}`)
+    apiClient.get<ValuationAnalytics>(`/shops/${activeShopId}/analytics/valuation`)
       .then((res) => { if (!cancelled) setData(res.data ?? null); })
       .catch((err) => { if (!cancelled) toast(errorMessage(err), 'error'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [activeShopId, period, from, to]);
+  }, [activeShopId]);
 
   if (shopLoading) return <PageWrapper title={t('valuation')}><SkeletonCard rows={5} /></PageWrapper>;
 
@@ -48,23 +39,16 @@ export default function ValuationReportPage() {
   const maxAsset = Math.max(...(data?.assets.map((a) => a.amount) ?? [0]), 1);
   const maxLiability = Math.max(...(data?.liabilities.map((l) => l.amount) ?? [0]), 1);
 
-  const rangeParams = () => {
-    const q = new URLSearchParams({ period });
-    if (period === 'custom') {
-      if (from) q.set('from', from);
-      if (to) q.set('to', to);
-    }
-    return q.toString();
-  };
+  const asOfLabel = formatDate(new Date().toISOString());
 
   const exportCsv = () => {
     if (!activeShopId) return;
-    apiClient.download(`/shops/${activeShopId}/reports/valuation/export?${rangeParams()}&format=csv`, 'valuation.csv');
+    apiClient.download(`/shops/${activeShopId}/reports/valuation/export?format=csv`, 'valuation.csv');
   };
 
   const exportPdf = () => {
     if (!activeShopId) return;
-    apiClient.download(`/shops/${activeShopId}/reports/valuation/export?${rangeParams()}&format=pdf`, 'valuation.pdf');
+    apiClient.download(`/shops/${activeShopId}/reports/valuation/export?format=pdf`, 'valuation.pdf');
   };
 
   return (
@@ -79,10 +63,9 @@ export default function ValuationReportPage() {
         </div>
       }
     >
-      <PeriodSelector period={period} onChange={setPeriod} from={from} to={to} onFrom={setFrom} onTo={setTo} />
-      {period !== 'today' && (
-        <p className="mb-4 text-xs text-subtle-foreground">{t('valuationAsOfNote')}</p>
-      )}
+      <p className="mb-4 text-sm text-muted-foreground">
+        {t('balancesAsOf')} <span className="font-medium text-foreground">{asOfLabel}</span>
+      </p>
 
       {loading ? (
         <div className="space-y-6">
