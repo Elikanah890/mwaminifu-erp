@@ -167,7 +167,7 @@ export default function SalesHistoryPage() {
       actions={
         <select value={status} onChange={(e) => setStatus(e.target.value)} className="input-field max-w-[180px]">
           <option value="">{t('all')}</option>
-          {['COMPLETED', 'SUSPENDED', 'REFUNDED', 'VOIDED'].map((x) => <option key={x} value={x}>{x}</option>)}
+          {['COMPLETED', 'SUSPENDED', 'REFUNDED', 'VOIDED'].map((x) => <option key={x} value={x}>{statusLabel(t, x)}</option>)}
         </select>
       }
     >

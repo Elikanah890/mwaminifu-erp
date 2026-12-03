@@ -131,7 +131,7 @@ export default function ReturnsPage() {
         <div className="flex items-center gap-2">
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="input-field max-w-[180px]">
             <option value="">{t('all')}</option>
-            {['PENDING', 'APPROVED', 'REJECTED', 'COMPLETED'].map((x) => <option key={x} value={x}>{x}</option>)}
+            {['PENDING', 'APPROVED', 'REJECTED', 'COMPLETED'].map((x) => <option key={x} value={x}>{statusLabel(t, x)}</option>)}
           </select>
           <button onClick={openCreate} className="btn-navy inline-flex items-center gap-2"><Plus size={16} /> {t('requestRefund')}</button>
         </div>
