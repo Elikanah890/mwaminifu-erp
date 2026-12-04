@@ -58,6 +58,41 @@ export function formatDateTime(iso?: string | null): string {
  * Formats a stock quantity in base units, decomposing it into the largest
  * configured unit, e.g. 76 -> "76 bottles (3 cartons + 4 bottles)".
  */
+const UNIT_SW: Record<string, [singular: string, plural: string]> = {
+  piece: ['kipande', 'vipande'],
+  pieces: ['kipande', 'vipande'],
+  box: ['boksi', 'maboksi'],
+  boxes: ['boksi', 'maboksi'],
+  bag: ['mfuko', 'mifuko'],
+  bags: ['mfuko', 'mifuko'],
+  litre: ['lita', 'lita'],
+  liter: ['lita', 'lita'],
+  litres: ['lita', 'lita'],
+  liters: ['lita', 'lita'],
+  metre: ['mita', 'mita'],
+  meter: ['mita', 'mita'],
+  metres: ['mita', 'mita'],
+  meters: ['mita', 'mita'],
+  carton: ['katoni', 'makatoni'],
+  cartons: ['katoni', 'makatoni'],
+  roll: ['roll', 'roll'],
+  rolls: ['roll', 'roll'],
+  kg: ['Kg', 'Kg'],
+  kgs: ['Kg', 'Kg'],
+  kilogram: ['Kg', 'Kg'],
+  kilograms: ['Kg', 'Kg'],
+  'kg/kilo': ['Kg', 'Kg'],
+};
+
+/** Localized unit name for the active UI language (Kg stays Kg). */
+export function formatUnitName(name?: string | null, count?: number): string {
+  if (!name) return '';
+  if (formatLocale !== 'sw') return name;
+  const entry = UNIT_SW[name.trim().toLowerCase()];
+  if (!entry) return name;
+  return count !== undefined && count !== 1 ? entry[1] : entry[0];
+}
+
 export function formatStockWithUnits(product: {
   stockQuantity: number;
   baseUnitName?: string | null;
@@ -69,16 +104,20 @@ export function formatStockWithUnits(product: {
   // Swahili unit names are not pluralized with an English "s".
   const plural = (name: string, n: number) =>
     formatLocale === 'sw' || n === 1 ? name : `${name}s`;
+  const unitText = (name: string, n: number) => {
+    const localized = formatUnitName(name, n);
+    return formatLocale === 'sw' ? `${localized} ${n}` : `${n} ${plural(localized, n)}`;
+  };
   const big = (product.unitConfigs ?? [])
     .filter((c) => c.baseUnits > 1)
     .sort((a, b) => b.baseUnits - a.baseUnits)[0];
-  if (!big) return `${stock} ${plural(base, stock)}`;
+  if (!big) return unitText(base, stock);
   const whole = Math.floor(stock / big.baseUnits);
   const rem = stock % big.baseUnits;
   const parts: string[] = [];
-  if (whole > 0) parts.push(`${whole} ${plural(big.unitName, whole)}`);
-  if (rem > 0 || whole === 0) parts.push(`${rem} ${plural(base, rem)}`);
-  return `${stock} ${plural(base, stock)} (${parts.join(' + ')})`;
+  if (whole > 0) parts.push(unitText(big.unitName, whole));
+  if (rem > 0 || whole === 0) parts.push(unitText(base, rem));
+  return `${unitText(base, stock)} (${parts.join(' + ')})`;
 }
 
 export function errorMessage(err: unknown): string {

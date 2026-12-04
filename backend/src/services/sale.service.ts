@@ -82,6 +82,8 @@ export class SaleService {
     } = { details: null };
     try {
     sale = await prisma.$transaction(async (tx) => {
+      const receiptNumber = generateReceiptNumber();
+
       // A customer attached to a sale must belong to the same shop, otherwise
       // credit could be posted against another tenant's customer record.
       if (data.customerId) {
@@ -246,6 +248,7 @@ export class SaleService {
               type: 'SALE',
               quantity: -totalBaseUnits,
               balanceAfter: newStock,
+              reference: receiptNumber,
               userId,
               reason: 'Sale',
             },
@@ -261,7 +264,6 @@ export class SaleService {
       if (grandTotal < 0) {
         throw { status: 422, code: 'VALIDATION_ERROR', message: 'Sale total cannot be negative' };
       }
-      const receiptNumber = generateReceiptNumber();
 
       let paymentMethod = 'cash';
       const totalPaid = round2(data.payments.reduce((sum, p) => sum + p.amount, 0));

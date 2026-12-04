@@ -9,7 +9,7 @@ import { usePermissions } from '@/lib/context/PermissionsContext';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { Product, Customer } from '@/lib/types';
-import { formatCurrency, formatDateTime, errorMessage, formatStockWithUnits } from '@/lib/format';
+import { formatCurrency, formatDateTime, errorMessage, formatStockWithUnits, formatUnitName } from '@/lib/format';
 import Modal from '@/components/Modal';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import { useBarcodeWedge } from '@/lib/hooks/useBarcodeWedge';
@@ -594,7 +594,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
                 >
                   <p className="text-sm font-semibold text-foreground truncate">{p.name}</p>
                   <p className="text-xs text-subtle-foreground truncate">
-                    {p.sku ?? p.baseUnitName ?? p.unit}
+                    {p.sku ?? formatUnitName(p.baseUnitName ?? p.unit)}
                     {(p.unitConfigs?.length ?? 0) > 1 ? ` · ${p.unitConfigs!.length} ${t('unitConfigurations').toLowerCase()}` : ''}
                   </p>
                   <div className="flex items-center justify-between mt-2">
@@ -681,7 +681,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
                         className="rounded-md border border-border-strong bg-card px-2 py-1 text-xs text-foreground"
                       >
                         {!(item.product.unitConfigs ?? []).some((c) => c.baseUnits === 1) && (
-                          <option value="base">{item.product.baseUnitName ?? item.product.unit} (1×)</option>
+                          <option value="base">{formatUnitName(item.product.baseUnitName ?? item.product.unit)} (1×)</option>
                         )}
                         {item.product.unitConfigs!.map((u) => (
                           <option key={u.id} value={u.id}>{u.unitName} ({u.baseUnits}×)</option>
@@ -881,7 +881,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
                 <label className={`flex items-center justify-between gap-3 rounded-lg border p-3 cursor-pointer ${pickerUnitId === 'base' ? 'border-secondary bg-secondary/5' : 'border-border hover:bg-muted'}`}>
                   <span className="flex items-center gap-2">
                     <input type="radio" name="pos-unit" checked={pickerUnitId === 'base'} onChange={() => setPickerUnitId('base')} />
-                    <span className="text-sm font-medium text-foreground">{pickerProduct.baseUnitName ?? pickerProduct.unit}</span>
+                    <span className="text-sm font-medium text-foreground">{formatUnitName(pickerProduct.baseUnitName ?? pickerProduct.unit)}</span>
                     <span className="text-xs text-subtle-foreground">1×</span>
                   </span>
                   <span className="text-sm font-semibold text-secondary">{formatCurrency(pickerProduct.sellingPrice)}</span>

@@ -57,6 +57,9 @@ const MOVEMENT_KEYS: Record<string, string> = {
   DAMAGED: 'mvDamaged',
   OPENING: 'mvOpening',
   SALE_RETURN: 'mvSaleReturn',
+  REVERSAL: 'mvReversal',
+  REFUND: 'mvRefund',
+  PURCHASE_RETURN: 'mvPurchaseReturn',
 };
 
 export function movementTypeLabel(t: Translator, value?: string | null): string {
@@ -291,5 +294,34 @@ export function cashTransactionDescription(
     }
     default:
       return localizeCashNote(locale, tx.note);
+  }
+}
+
+
+/** Localized stock-movement reason (fallback to the stored text). */
+export function stockReasonLabel(
+  t: Translator,
+  movement: { type: string; reason?: string | null }
+): string {
+  const text = (movement.reason || '').trim();
+  switch (movement.type) {
+    case 'SALE':
+      return !text || text === 'Sale' ? t('mrSale') : text;
+    case 'PURCHASE':
+      return !text || text === 'Purchase received' ? t('mrPurchaseReceived') : text;
+    case 'REVERSAL': {
+      const detail = text.replace(/^VOID:\s*/i, '').trim();
+      return detail && detail !== 'Transaction voided' ? `${t('mrVoid')} – ${detail}` : t('mrVoid');
+    }
+    case 'REFUND': {
+      const detail = text.replace(/^REFUND:\s*/i, '').trim();
+      return detail && detail !== 'Transaction voided' ? `${t('mrRefund')} – ${detail}` : t('mrRefund');
+    }
+    case 'PURCHASE_RETURN': {
+      const detail = text.replace(/^Return to supplier:\s*/i, '').trim();
+      return detail ? `${t('mrPurchaseReturn')} – ${detail}` : t('mrPurchaseReturn');
+    }
+    default:
+      return text || '-';
   }
 }

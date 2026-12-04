@@ -248,7 +248,7 @@ export default function OwnerDashboardPage() {
         <StaggerItem><StatsCard title={t('stockValue')} value={formatCurrency(dash?.stockValue ?? inventory?.summary.totalValue ?? 0)} tone="navy" icon={<Package size={20} />} sub={`${formatNumber(dash?.stockItems ?? inventory?.summary.totalItems ?? 0)} ${t('items')}`} href="/owner/reports/valuation" /></StaggerItem>
         <StaggerItem><StatsCard title={t('customerCreditReceivable')} value={formatCurrency(dash?.customerCreditReceivable ?? credit?.summary.totalOutstanding ?? 0)} tone="gold" icon={<Wallet size={20} />} sub={`${credit?.summary.customersWithDebt ?? 0} ${t('customers').toLowerCase()}`} trend={cmp ? { value: cmp.credit.week, label: t('vsLastWeek') } : undefined} href="/owner/credit" /></StaggerItem>
         <StaggerItem><StatsCard title={t('todaysExpenses')} value={formatCurrency(dash?.todayExpenses ?? 0)} tone="red" icon={<Receipt size={20} />} trend={cmp ? { value: cmp.expenses.yesterday, label: t('vsYesterday') } : undefined} href="/owner/expenses" /></StaggerItem>
-        <StaggerItem><StatsCard title={t('lowStock')} value={formatNumber(dash?.lowStockItems ?? lowStock.length)} tone="red" icon={<AlertTriangle size={20} />} sub={`${formatNumber(dash?.totalCustomers ?? 0)} ${t('customers').toLowerCase()}`} href="/owner/stock" /></StaggerItem>
+        <StaggerItem><StatsCard title={t('lowStock')} value={formatNumber(dash?.lowStockItems ?? lowStock.length)} tone="red" icon={<AlertTriangle size={20} />} sub={t('belowReorderLevel')} href="/owner/stock" /></StaggerItem>
       </Stagger>
 
       {/* Sales Trend */}

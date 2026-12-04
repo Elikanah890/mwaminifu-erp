@@ -6,7 +6,7 @@ import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { StockMovement } from '@/lib/types';
 import { formatDateTime, errorMessage } from '@/lib/format';
-import { movementTypeLabel } from '@/lib/i18n/labels';
+import { movementTypeLabel, stockReasonLabel } from '@/lib/i18n/labels';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonTable, EmptyState } from '@/components/Spinner';
 import { Reveal } from '@/components/motion';
@@ -14,7 +14,7 @@ import { Pill } from '@/components/StatusBadge';
 import { useToast } from '@/components/Toast';
 
 const typeTone: Record<string, 'green' | 'red' | 'amber' | 'teal' | 'navy' | 'gray'> = {
-  PURCHASE: 'green', SALE: 'red', ADJUSTMENT: 'amber', RETURN: 'teal', DAMAGED: 'red', OPENING: 'navy', SALE_RETURN: 'teal',
+  PURCHASE: 'green', SALE: 'red', ADJUSTMENT: 'amber', RETURN: 'teal', DAMAGED: 'red', OPENING: 'navy', SALE_RETURN: 'teal', REVERSAL: 'red', REFUND: 'teal', PURCHASE_RETURN: 'teal',
 };
 
 export default function StockMovementsPage() {
@@ -45,7 +45,7 @@ export default function StockMovementsPage() {
       actions={
         <select value={type} onChange={(e) => setType(e.target.value)} className="input-field max-w-[180px]">
           <option value="">{t('all')}</option>
-          {['PURCHASE', 'SALE', 'ADJUSTMENT', 'RETURN', 'DAMAGED', 'OPENING'].map((x) => <option key={x} value={x}>{movementTypeLabel(t, x)}</option>)}
+          {['PURCHASE', 'SALE', 'ADJUSTMENT', 'RETURN', 'DAMAGED', 'OPENING', 'REVERSAL', 'REFUND', 'PURCHASE_RETURN', 'SALE_RETURN'].map((x) => <option key={x} value={x}>{movementTypeLabel(t, x)}</option>)}
         </select>
       }
     >
@@ -64,6 +64,7 @@ export default function StockMovementsPage() {
                 <th className="px-4 py-3 text-right">{t('quantity')}</th>
                 <th className="px-4 py-3 text-right">{t('balance')}</th>
                 <th className="px-4 py-3">{t('reference')}</th>
+                <th className="px-4 py-3">{t('user')}</th>
                 <th className="px-4 py-3">{t('reason')}</th>
               </tr>
             </thead>
@@ -76,7 +77,8 @@ export default function StockMovementsPage() {
                   <td className={`px-4 py-3 text-right font-semibold ${m.quantity < 0 ? 'text-danger' : 'text-secondary'}`}>{m.quantity > 0 ? '+' : ''}{m.quantity}</td>
                   <td className="px-4 py-3 text-right text-muted-foreground">{m.balanceAfter}</td>
                   <td className="px-4 py-3 text-muted-foreground">{m.reference ?? '-'}</td>
-                  <td className="px-4 py-3 text-muted-foreground">{m.reason ?? '-'}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{m.user?.name ?? '-'}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{stockReasonLabel(t, m)}</td>
                 </tr>
               ))}
             </tbody>

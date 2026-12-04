@@ -6,7 +6,7 @@ import { apiClient, ApiErrorException } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { Product, Category } from '@/lib/types';
-import { formatCurrency, errorMessage, formatStockWithUnits } from '@/lib/format';
+import { formatCurrency, errorMessage, formatStockWithUnits, formatUnitName } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonTable, EmptyState } from '@/components/Spinner';
 import { Reveal } from '@/components/motion';
@@ -422,7 +422,7 @@ export default function OwnerInventoryPage() {
                         {imgs[0] ? <Image src={imgs[0]} alt="" width={32} height={32} className="w-8 h-8 rounded object-cover" /> : <div className="w-8 h-8 rounded bg-muted-2" />}
                         <div>
                           <p className="font-medium text-foreground">{p.name}</p>
-                          <p className="text-xs text-subtle-foreground">{p.sku ?? '-'}{p.barcode ? ` · ${p.barcode}` : ''} · {p.unit}</p>
+                          <p className="text-xs text-subtle-foreground">{p.sku ?? '-'}{p.barcode ? ` · ${p.barcode}` : ''} · {formatUnitName(p.unit)}</p>
                         </div>
                       </div>
                     </td>

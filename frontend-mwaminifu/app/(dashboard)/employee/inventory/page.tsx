@@ -5,7 +5,7 @@ import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { Product, Category } from '@/lib/types';
-import { formatCurrency, errorMessage } from '@/lib/format';
+import { formatCurrency, errorMessage, formatUnitName } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonTable, EmptyState } from '@/components/Spinner';
 import { Reveal } from '@/components/motion';
@@ -184,7 +184,7 @@ export default function EmployeeInventoryPage() {
                   <tr key={p.id} className="hover:bg-muted transition-colors hover:shadow-[inset_3px_0_0_var(--secondary)]">
                     <td className="px-4 py-3">
                       <p className="font-medium text-foreground">{p.name}</p>
-                      <p className="text-xs text-subtle-foreground">{p.sku ?? '-'} · {p.unit}</p>
+                      <p className="text-xs text-subtle-foreground">{p.sku ?? '-'} · {formatUnitName(p.unit)}</p>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">{p.category?.name ?? '-'}</td>
                     <td className="px-4 py-3 text-right font-medium text-foreground">{formatCurrency(p.sellingPrice)}</td>
