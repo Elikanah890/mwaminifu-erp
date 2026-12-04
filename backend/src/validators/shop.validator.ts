@@ -313,8 +313,10 @@ export const updateSubscriptionSchema = z.object({
 export const updateSettingsSchema = z.record(z.unknown());
 
 export const createCapitalTransactionSchema = z.object({
-  type: z.enum(['INJECTION', 'DRAWING']),
+  type: z.enum(['OPENING', 'INJECTION', 'DRAWING']),
   amount: z.number().positive(),
+  method: z.enum(['cash', 'mobile', 'bank']).optional(),
+  transactionDate: z.string().optional(),
   note: z.string().optional(),
 });
 

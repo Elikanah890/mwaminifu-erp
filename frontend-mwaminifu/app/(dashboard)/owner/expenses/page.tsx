@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { Expense, ExpenseCategory, RecurringExpense, OwnerCapitalTransaction, CapitalSummary, ReportPeriod } from '@/lib/types';
+import { Expense, ExpenseCategory, RecurringExpense, ReportPeriod } from '@/lib/types';
 import { formatCurrency, formatDate, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import ChartWrapper from '@/components/ChartWrapper';
@@ -19,9 +19,9 @@ import ExpenseCategorySelect, { categoryLabel } from '@/components/expenses/Expe
 import { paymentMethodLabel } from '@/lib/i18n/labels';
 import PeriodSelector from '@/components/PeriodSelector';
 import { resolveReportRange, eatDateInput } from '@/lib/report-period';
-import { Plus, Receipt, Trash2, RefreshCw, TrendingUp, TrendingDown, Check, X } from 'lucide-react';
+import { Plus, Receipt, Trash2, RefreshCw, Check, X } from 'lucide-react';
 
-type Tab = 'expenses' | 'recurring' | 'capital';
+type Tab = 'expenses' | 'recurring';
 
 export default function OwnerExpensesPage() {
   const { activeShopId } = useShop();
@@ -46,12 +46,6 @@ export default function OwnerExpensesPage() {
   const [recurringLoading, setRecurringLoading] = useState(false);
   const [recurringOpen, setRecurringOpen] = useState(false);
   const [recurringForm, setRecurringForm] = useState({ category: 'Rent', amount: '', frequency: 'MONTHLY', dayOfWeek: '1', dayOfMonth: '1' });
-
-  const [capital, setCapital] = useState<OwnerCapitalTransaction[]>([]);
-  const [capitalSummary, setCapitalSummary] = useState<CapitalSummary | null>(null);
-  const [capitalLoading, setCapitalLoading] = useState(false);
-  const [capitalOpen, setCapitalOpen] = useState(false);
-  const [capitalForm, setCapitalForm] = useState({ type: 'INJECTION', amount: '', note: '' });
 
   const load = () => {
     if (!activeShopId || !from || !to) return;
@@ -114,20 +108,6 @@ export default function OwnerExpensesPage() {
   };
 
   useEffect(() => { if (tab === 'recurring') loadRecurring();   }, [activeShopId, tab]);
-
-  const loadCapital = () => {
-    if (!activeShopId) return;
-    setCapitalLoading(true);
-    Promise.all([
-      apiClient.get<OwnerCapitalTransaction[]>(`/shops/${activeShopId}/capital-transactions`),
-      apiClient.get<CapitalSummary>(`/shops/${activeShopId}/capital-transactions/summary`),
-    ])
-      .then(([tr, s]) => { setCapital(tr.data ?? []); setCapitalSummary(s.data ?? null); })
-      .catch(() => {})
-      .finally(() => setCapitalLoading(false));
-  };
-
-  useEffect(() => { if (tab === 'capital') loadCapital();   }, [activeShopId, tab]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -224,21 +204,6 @@ export default function OwnerExpensesPage() {
     }
   };
 
-  const submitCapital = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    try {
-      await apiClient.post(`/shops/${activeShopId}/capital-transactions`, { type: capitalForm.type, amount: Number(capitalForm.amount), note: capitalForm.note || undefined });
-      toast(t('create'), 'success');
-      setCapitalOpen(false);
-      loadCapital();
-    } catch (err) {
-      toast(errorMessage(err), 'error');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const filteredExpenses = useMemo(() => {
     if (!statusFilter) return expenses;
     return expenses.filter((e) => (e.approvalStatus ?? 'APPROVED') === statusFilter);
@@ -258,13 +223,13 @@ export default function OwnerExpensesPage() {
     <PageWrapper title={t('expenses')} description={t('expenses')} breadcrumb={[t('businessOwner'), t('finance'), t('expenses')]}>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div className="flex gap-2">
-          {(['expenses', 'recurring', 'capital'] as Tab[]).map((tb) => (
+          {(['expenses', 'recurring'] as Tab[]).map((tb) => (
             <button key={tb} onClick={() => setTab(tb)} className={`px-4 py-2 rounded-lg text-sm font-medium border capitalize ${tab === tb ? 'bg-primary text-primary-foreground border-primary' : 'bg-card text-muted-foreground border-border hover:bg-muted'}`}>
-              {tb === 'expenses' ? t('expenses') : tb === 'recurring' ? t('recurring') : t('capital')}
+              {tb === 'expenses' ? t('expenses') : t('recurring')}
             </button>
           ))}
         </div>
-        <button onClick={() => { if (tab === 'expenses') setAddOpen(true); else if (tab === 'recurring') setRecurringOpen(true); else setCapitalOpen(true); }} className="btn-navy inline-flex items-center gap-2">
+        <button onClick={() => { if (tab === 'expenses') setAddOpen(true); else setRecurringOpen(true); }} className="btn-navy inline-flex items-center gap-2">
           <Plus size={16} /> {t('add')}
         </button>
       </div>
@@ -395,38 +360,6 @@ export default function OwnerExpensesPage() {
         </>
       )}
 
-      {tab === 'capital' && (
-        <>
-          <Stagger className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-            <StaggerItem><StatsCard title={t('injections')} value={formatCurrency(capitalSummary?.injections ?? 0)} tone="teal" icon={<TrendingUp size={20} />} /></StaggerItem>
-            <StaggerItem><StatsCard title={t('drawings')} value={formatCurrency(capitalSummary?.drawings ?? 0)} tone="red" icon={<TrendingDown size={20} />} /></StaggerItem>
-          </Stagger>
-          {capitalLoading ? (
-            <SkeletonTable rows={5} />
-          ) : capital.length === 0 ? (
-            <Reveal><div className="surface-card"><EmptyState icon={<Receipt size={22} />} title={t('noExpensesYet')} description={t('noExpensesDesc')} /></div></Reveal>
-          ) : (
-            <Reveal><div className="surface-card overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur text-left text-xs uppercase tracking-wider text-subtle-foreground">
-                  <tr><th className="px-4 py-3">{t('date')}</th><th className="px-4 py-3">{t('type')}</th><th className="px-4 py-3">{t('notes')}</th><th className="px-4 py-3 text-right">{t('amount')}</th></tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {capital.map((c) => (
-                    <tr key={c.id} className="hover:bg-muted transition-colors hover:shadow-[inset_3px_0_0_var(--secondary)]">
-                      <td className="px-4 py-3 text-muted-foreground">{formatDate(c.createdAt)}</td>
-                      <td className="px-4 py-3"><Pill tone={c.type === 'INJECTION' ? 'green' : 'red'}>{c.type === 'INJECTION' ? t('injections') : t('drawings')}</Pill></td>
-                      <td className="px-4 py-3 text-muted-foreground">{c.note ?? '-'}</td>
-                      <td className={`px-4 py-3 text-right font-semibold ${c.type === 'INJECTION' ? 'text-secondary' : 'text-danger'}`}>{c.type === 'INJECTION' ? '+' : '−'}{formatCurrency(c.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div></Reveal>
-          )}
-        </>
-      )}
-
       <Modal open={addOpen} title={t('addExpense')} onClose={() => setAddOpen(false)}>
         <form onSubmit={submit} className="space-y-4">
           <div>
@@ -498,26 +431,6 @@ export default function OwnerExpensesPage() {
         </form>
       </Modal>
 
-      <Modal open={capitalOpen} title={t('capital')} onClose={() => setCapitalOpen(false)}>
-        <form onSubmit={submitCapital} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('type')}</label>
-            <select value={capitalForm.type} onChange={(e) => setCapitalForm({ ...capitalForm, type: e.target.value })} className="input-field">
-              <option value="INJECTION">{t('injections')}</option>
-              <option value="DRAWING">{t('drawings')}</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('amount')}</label>
-            <input required type="number" min={1} value={capitalForm.amount} onChange={(e) => setCapitalForm({ ...capitalForm, amount: e.target.value })} className="input-field" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('notes')}</label>
-            <input value={capitalForm.note} onChange={(e) => setCapitalForm({ ...capitalForm, note: e.target.value })} className="input-field" />
-          </div>
-          <button type="submit" disabled={submitting} className="btn-navy w-full">{submitting ? t('loading') : t('save')}</button>
-        </form>
-      </Modal>
     </PageWrapper>
   );
 }

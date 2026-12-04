@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
@@ -10,13 +11,10 @@ import { cashTypeLabel, cashTransactionDescription } from '@/lib/i18n/labels';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonTable, SkeletonCard, EmptyState } from '@/components/Spinner';
 import { Stagger, StaggerItem, Reveal } from '@/components/motion';
-import Modal from '@/components/Modal';
 import StatsCard from '@/components/StatsCard';
 import { Pill } from '@/components/StatusBadge';
 import { useToast } from '@/components/Toast';
-import { Plus, Wallet, ArrowDownCircle, ArrowUpCircle } from 'lucide-react';
-
-const TYPES = ['OPENING', 'WITHDRAWAL', 'DEPOSIT', 'ADJUSTMENT'];
+import { Wallet, ArrowDownCircle, ArrowUpCircle } from 'lucide-react';
 
 export default function CashPage() {
   const { activeShopId, loading: shopLoading } = useShop();
@@ -25,9 +23,6 @@ export default function CashPage() {
   const [transactions, setTransactions] = useState<CashTransaction[]>([]);
   const [summary, setSummary] = useState<CashSummary | null>(null);
   const [loading, setLoading] = useState(true);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [form, setForm] = useState({ type: 'DEPOSIT', amount: '', note: '' });
 
   const load = () => {
     if (!activeShopId) return;
@@ -46,33 +41,19 @@ export default function CashPage() {
 
   useEffect(() => { load();   }, [activeShopId]);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    try {
-      await apiClient.post(`/shops/${activeShopId}/cash`, {
-        type: form.type,
-        amount: Number(form.amount),
-        note: form.note || undefined,
-      });
-      toast(t('transactions'), 'success');
-      setModalOpen(false);
-      setForm({ type: 'DEPOSIT', amount: '', note: '' });
-      load();
-    } catch (err) {
-      toast(errorMessage(err), 'error');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   return (
     <PageWrapper
       title={t('cashManagement')}
       description={t('cashManagement')}
       breadcrumb={[t('businessOwner'), t('finance'), t('cashInOut')]}
-      actions={<button onClick={() => setModalOpen(true)} className="btn-navy inline-flex items-center gap-2"><Plus size={16} /> {t('add')}</button>}
     >
+      <p className="mb-4 text-sm text-muted-foreground">
+        {t('cashReadOnlyNote')}{' '}
+        <Link href="/owner/owner-transactions" className="font-medium text-primary hover:underline">
+          {t('ownerTransactions')}
+        </Link>
+      </p>
+
       {shopLoading || loading ? (
         <div className="space-y-4"><SkeletonCard /><SkeletonTable rows={5} /></div>
       ) : (
@@ -112,26 +93,6 @@ export default function CashPage() {
           )}
         </>
       )}
-
-      <Modal open={modalOpen} title={t('cashManagement')} onClose={() => setModalOpen(false)}>
-        <form onSubmit={submit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('type')}</label>
-            <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} className="input-field">
-              {TYPES.map((x) => <option key={x} value={x}>{cashTypeLabel(t, x)}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('amount')}</label>
-            <input required type="number" min={0} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="input-field" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('notes')}</label>
-            <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} className="input-field" />
-          </div>
-          <button type="submit" disabled={submitting} className="btn-navy w-full">{submitting ? t('loading') : t('save')}</button>
-        </form>
-      </Modal>
     </PageWrapper>
   );
 }

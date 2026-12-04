@@ -76,6 +76,9 @@ const CASH_TYPE_KEYS: Record<string, string> = {
   LOAN_DISBURSEMENT: 'cashLoanDisbursement',
   LOAN_REPAYMENT: 'cashLoanRepayment',
   CREDIT_COLLECTION: 'cashCreditCollection',
+  OWNER_OPENING: 'ownerOpening',
+  OWNER_INJECTION: 'injections',
+  OWNER_DRAWING: 'drawings',
 };
 
 export function cashTypeLabel(t: Translator, value?: string | null): string {
@@ -250,6 +253,9 @@ export function cashTransactionDescription(
       supplierName?: string | null;
       lender?: string | null;
       productNames?: string[];
+      ownerType?: string;
+      method?: string | null;
+      note?: string | null;
     } | null;
   }
 ): string {
@@ -274,6 +280,15 @@ export function cashTransactionDescription(
       return `${t('loanReceivedDesc')}${ctx?.lender ? ` – ${ctx.lender}` : ''}${ref}`;
     case 'CREDIT_PAYMENT':
       return `${t('creditRepaymentDesc')}${ctx?.customerName ? ` – ${ctx.customerName}` : ''}${ref}`;
+    case 'OWNER': {
+      const label =
+        ctx?.ownerType === 'OPENING'
+          ? t('ownerOpening')
+          : ctx?.ownerType === 'INJECTION'
+            ? t('injections')
+            : t('drawings');
+      return ctx?.note ? `${label} – ${ctx.note}` : label;
+    }
     default:
       return localizeCashNote(locale, tx.note);
   }

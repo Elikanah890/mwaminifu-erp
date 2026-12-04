@@ -762,14 +762,17 @@ model OwnerCapitalTransaction {
   shop      Shop     @relation(fields: [shopId], references: [id])
   userId    String
   user      User     @relation(fields: [userId], references: [id])
-  type      String   // "INJECTION" or "DRAWING"
+  type      String   // "OPENING", "INJECTION" or "DRAWING"
   amount    Float
+  method    String?
   note      String?
+  transactionDate DateTime @default(now())
   createdAt DateTime @default(now())
 
   @@index([shopId])
   @@index([userId])
   @@index([createdAt])
+  @@index([transactionDate])
 }
 
 model RecurringExpense {

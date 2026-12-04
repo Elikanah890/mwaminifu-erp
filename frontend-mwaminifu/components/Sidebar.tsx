@@ -115,6 +115,7 @@ const OWNER_NAV: NavGroup[] = [
       { href: '/owner/finance', label: 'financeOverview', icon: <Wallet size={18} /> },
       { href: '/owner/expenses', label: 'expenses', icon: <Receipt size={18} /> },
       { href: '/owner/cash', label: 'cashManagement', icon: <Coins size={18} /> },
+      { href: '/owner/owner-transactions', label: 'ownerTransactions', icon: <HandCoins size={18} /> },
       { href: '/owner/payables', label: 'payables', icon: <Wallet size={18} /> },
       { href: '/owner/loans', label: 'loans', icon: <Landmark size={18} /> },
     ],

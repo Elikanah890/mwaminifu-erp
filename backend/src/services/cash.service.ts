@@ -35,7 +35,39 @@ export class CashService {
     ]);
 
     const enriched = await this.enrichTransactions(shopId, transactions);
-    return { transactions: enriched, total, page, limit };
+
+    const ownerTransactions = await prisma.ownerCapitalTransaction.findMany({
+      where: { shopId },
+      include: { user: { select: { name: true } } },
+    });
+    const fromDate = filters.from ? new Date(filters.from) : null;
+    const toDate = filters.to ? new Date(filters.to) : null;
+    const ownerEntries = ownerTransactions
+      .filter((t) => !fromDate || t.transactionDate >= fromDate)
+      .filter((t) => !toDate || t.transactionDate <= toDate)
+      .filter((t) => !filters.type || filters.type === `OWNER_${t.type}`)
+      .map((t) => ({
+        id: `owner:${t.id}`,
+        shopId,
+        type: `OWNER_${t.type}`,
+        amount: t.type === 'DRAWING' ? -Math.abs(t.amount) : Math.abs(t.amount),
+        reference: null,
+        note: t.note,
+        user: t.user,
+        createdAt: t.transactionDate ?? t.createdAt,
+        context: {
+          kind: 'OWNER',
+          ownerType: t.type,
+          method: t.method ?? null,
+          note: t.note ?? null,
+        },
+      }));
+
+    const merged = ([...enriched, ...ownerEntries] as Array<{ createdAt: Date | string }>)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, limit);
+
+    return { transactions: merged, total: total + ownerEntries.length, page, limit };
   }
 
   /**
@@ -178,6 +210,16 @@ export class CashService {
       else totalOut += Math.abs(t.amount);
     }
 
+    const ownerTransactions = await prisma.ownerCapitalTransaction.findMany({
+      where: { shopId },
+      select: { type: true, amount: true },
+    });
+    for (const t of ownerTransactions) {
+      if (t.type === 'OPENING') continue; // already part of openingBalance
+      if (t.type === 'DRAWING') totalOut += Math.abs(t.amount);
+      else totalIn += Math.abs(t.amount);
+    }
+
     // Authoritative balance (cash ledger + owner capital), shared with the
     // dashboard, finance overview and valuation.
     const closingBalance = await financialsService.getCashBalance(shopId);
@@ -192,11 +234,17 @@ export class CashService {
   }
 
   private async getOpeningBalance(shopId: string) {
-    const opening = await prisma.cashTransaction.aggregate({
-      where: { shopId, type: 'OPENING' },
-      _sum: { amount: true },
-    });
-    return opening._sum.amount || 0;
+    const [opening, ownerOpening] = await Promise.all([
+      prisma.cashTransaction.aggregate({
+        where: { shopId, type: 'OPENING' },
+        _sum: { amount: true },
+      }),
+      prisma.ownerCapitalTransaction.aggregate({
+        where: { shopId, type: 'OPENING' },
+        _sum: { amount: true },
+      }),
+    ]);
+    return (opening._sum.amount || 0) + (ownerOpening._sum.amount || 0);
   }
 
   async recordTransaction(

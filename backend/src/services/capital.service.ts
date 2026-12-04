@@ -1,10 +1,16 @@
 import prisma from '../config/database';
+import { auditService } from './audit.service';
+
+export type OwnerTransactionType = 'OPENING' | 'INJECTION' | 'DRAWING';
+
+const TYPES: OwnerTransactionType[] = ['OPENING', 'INJECTION', 'DRAWING'];
+const METHODS = ['cash', 'mobile', 'bank'];
 
 export class CapitalService {
   async list(shopId: string) {
     return prisma.ownerCapitalTransaction.findMany({
       where: { shopId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
       include: { user: { select: { name: true } } },
     });
   }
@@ -14,22 +20,71 @@ export class CapitalService {
       where: { shopId },
       select: { type: true, amount: true },
     });
-    const injections = txs.filter((t) => t.type === 'INJECTION').reduce((s, t) => s + t.amount, 0);
-    const drawings = txs.filter((t) => t.type === 'DRAWING').reduce((s, t) => s + t.amount, 0);
-    return { injections, drawings, net: injections - drawings };
+    const sum = (type: OwnerTransactionType) =>
+      txs.filter((t) => t.type === type).reduce((s, t) => s + t.amount, 0);
+    const openings = sum('OPENING');
+    const injections = sum('INJECTION');
+    const drawings = sum('DRAWING');
+    return {
+      openings,
+      injections,
+      drawings,
+      net: openings + injections - drawings,
+      hasOpening: txs.some((t) => t.type === 'OPENING'),
+    };
   }
 
-  async create(shopId: string, userId: string, data: { type: string; amount: number; note?: string }) {
-    return prisma.ownerCapitalTransaction.create({
+  async create(
+    shopId: string,
+    userId: string,
+    data: { type: string; amount: number; method?: string; transactionDate?: string; note?: string }
+  ) {
+    const type = (data.type || '').toUpperCase() as OwnerTransactionType;
+    if (!TYPES.includes(type)) {
+      throw { status: 422, code: 'VALIDATION_ERROR', message: 'Invalid owner transaction type' };
+    }
+    const amount = Math.abs(Number(data.amount) || 0);
+    if (amount <= 0) {
+      throw { status: 422, code: 'VALIDATION_ERROR', message: 'Amount must be greater than zero' };
+    }
+    if (data.method && !METHODS.includes(data.method.toLowerCase())) {
+      throw { status: 422, code: 'VALIDATION_ERROR', message: 'Invalid payment method' };
+    }
+    if (type === 'OPENING') {
+      const existing = await prisma.ownerCapitalTransaction.count({ where: { shopId, type: 'OPENING' } });
+      if (existing > 0) {
+        throw { status: 422, code: 'BUSINESS_RULE_VIOLATION', message: 'Opening balance is only allowed once' };
+      }
+    }
+
+    const transactionDate = data.transactionDate ? new Date(data.transactionDate) : new Date();
+    if (isNaN(transactionDate.getTime())) {
+      throw { status: 422, code: 'VALIDATION_ERROR', message: 'Invalid transaction date' };
+    }
+
+    const created = await prisma.ownerCapitalTransaction.create({
       data: {
         shopId,
         userId,
-        type: data.type,
-        amount: data.amount,
-        note: data.note,
+        type,
+        amount,
+        method: data.method ? data.method.toLowerCase() : null,
+        transactionDate,
+        note: data.note?.trim() || null,
       },
       include: { user: { select: { name: true } } },
     });
+
+    await auditService.logDetailed({
+      shopId,
+      userId,
+      action: 'OWNER_TRANSACTION_CREATED',
+      entity: 'OwnerCapitalTransaction',
+      entityId: created.id,
+      newValue: { type, amount, method: created.method, transactionDate: transactionDate.toISOString(), note: created.note },
+    });
+
+    return created;
   }
 }
 

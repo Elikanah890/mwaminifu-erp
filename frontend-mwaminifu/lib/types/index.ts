@@ -698,15 +698,19 @@ export interface OwnerCapitalTransaction {
   userId: string;
   type: string;
   amount: number;
+  method?: string | null;
   note?: string | null;
+  transactionDate?: string;
   createdAt: string;
   user?: { name: string };
 }
 
 export interface CapitalSummary {
+  openings: number;
   injections: number;
   drawings: number;
   net: number;
+  hasOpening: boolean;
 }
 
 export interface RecurringExpense {
@@ -832,12 +836,15 @@ export interface StockMovement {
 }
 
 export interface CashTransactionContext {
-  kind: 'SALE' | 'SALE_VOID' | 'PURCHASE' | 'LOAN_REPAYMENT' | 'LOAN_RECEIVED' | 'CREDIT_PAYMENT';
+  kind: 'SALE' | 'SALE_VOID' | 'PURCHASE' | 'LOAN_REPAYMENT' | 'LOAN_RECEIVED' | 'CREDIT_PAYMENT' | 'OWNER';
   reference?: string | null;
   customerName?: string | null;
   supplierName?: string | null;
   lender?: string | null;
   productNames?: string[];
+  ownerType?: 'OPENING' | 'INJECTION' | 'DRAWING' | string;
+  method?: string | null;
+  note?: string | null;
 }
 
 export interface CashTransaction {
