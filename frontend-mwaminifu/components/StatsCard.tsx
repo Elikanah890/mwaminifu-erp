@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import { AnimatedNumber } from '@/components/motion';
+import { useI18n } from '@/lib/context/I18nContext';
 
 export type StatTone = 'navy' | 'teal' | 'gold' | 'red' | 'gray' | 'green';
 
@@ -42,12 +43,15 @@ export default function StatsCard({
   tone?: StatTone;
   sub?: string;
   icon?: ReactNode;
-  trend?: { value: number; label?: string };
+  trend?: { value: number | null; label?: string };
   href?: string;
   sparkline?: number[];
   featured?: boolean;
 }) {
-  const trendUp = trend != null && trend.value >= 0;
+  const { t } = useI18n();
+  const trendValue = trend?.value;
+  const trendUp = typeof trendValue === 'number' && trendValue > 0;
+  const trendDown = typeof trendValue === 'number' && trendValue < 0;
   const base = featured ? 'navy-panel group relative overflow-hidden p-5' : 'surface-card group relative overflow-hidden p-5';
   const inner = (
     <>
@@ -70,10 +74,18 @@ export default function StatsCard({
         <div className="mt-2 flex items-end justify-between gap-2">
           <div className="flex items-center gap-2">
             {trend != null && (
-              <span className={`flex items-center gap-0.5 text-xs font-semibold ${trendUp ? 'text-success' : 'text-danger'}`}>
-                {trendUp ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                {Math.abs(trend.value)}%
-              </span>
+              typeof trendValue === 'number' ? (
+                <span
+                  className={`flex items-center gap-0.5 text-xs font-semibold ${
+                    trendUp ? 'text-success' : trendDown ? 'text-danger' : 'text-muted-foreground'
+                  }`}
+                >
+                  {trendUp ? <TrendingUp size={12} /> : trendDown ? <TrendingDown size={12} /> : null}
+                  {trendUp ? '+' : trendDown ? '−' : ''}{Math.abs(trendValue)}%
+                </span>
+              ) : (
+                <span className="text-xs text-subtle-foreground">{t('noComparison')}</span>
+              )
             )}
             {sub ? <p className={`text-xs ${featured ? 'text-white/50' : 'text-subtle-foreground'}`}>{sub}</p> : null}
             {trend?.label ? <p className={`text-xs ${featured ? 'text-white/50' : 'text-subtle-foreground'}`}>{trend.label}</p> : null}

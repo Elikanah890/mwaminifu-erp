@@ -592,17 +592,17 @@ export interface TopProduct {
   quantity: number;
   revenue: number;
   profit: number;
-  trend: number;
+  trend: number | null;
 }
 
 export interface DashboardComparisons {
-  sales: { yesterday: number; week: number };
-  profit: { yesterday: number; week: number };
-  expenses: { yesterday: number; week: number };
-  cash: { week: number };
-  credit: { week: number };
-  stock: { week: number };
-  loans: { week: number };
+  sales: { yesterday: number | null; week: number | null };
+  profit: { yesterday: number | null; week: number | null };
+  expenses: { yesterday: number | null; week: number | null };
+  cash: { week: number | null };
+  credit: { week: number | null };
+  stock: { week: number | null };
+  loans: { week: number | null };
 }
 
 export interface MonthGlance {

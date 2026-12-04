@@ -14,9 +14,10 @@ function addDays(d: Date, n: number): Date {
   return x;
 }
 
-function pctChange(current: number, previous: number): number {
-  if (previous === 0) return current === 0 ? 0 : 100;
-  return Math.round(((current - previous) / Math.abs(previous)) * 1000) / 10;
+function pctChange(current: number, previous: number): number | null {
+  // No percentage is meaningful without a previous value to compare against.
+  if (!previous) return null;
+  return Math.round(((current - previous) / previous) * 1000) / 10;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -401,10 +401,14 @@ export default function OwnerDashboardPage() {
                     <td className="py-3 pr-3 text-right text-muted-foreground">{formatCurrency(p.revenue)}</td>
                     <td className="py-3 pr-3 text-right text-secondary">{formatCurrency(p.profit)}</td>
                     <td className="py-3 text-right">
-                      <span className={`inline-flex items-center gap-0.5 text-xs font-semibold ${p.trend >= 0 ? 'text-success' : 'text-danger'}`}>
-                        {p.trend >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                        {Math.abs(p.trend)}%
-                      </span>
+                      {p.trend == null ? (
+                        <span className="text-xs text-subtle-foreground">{t('noComparison')}</span>
+                      ) : (
+                        <span className={`inline-flex items-center gap-0.5 text-xs font-semibold ${p.trend > 0 ? 'text-success' : p.trend < 0 ? 'text-danger' : 'text-muted-foreground'}`}>
+                          {p.trend > 0 ? <TrendingUp size={12} /> : p.trend < 0 ? <TrendingDown size={12} /> : null}
+                          {p.trend > 0 ? '+' : p.trend < 0 ? '−' : ''}{Math.abs(p.trend)}%
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}
