@@ -248,6 +248,7 @@ export function cashTransactionDescription(
   locale: string,
   tx: {
     type: string;
+    method?: string | null;
     note?: string | null;
     context?: {
       kind?: string;
@@ -264,25 +265,39 @@ export function cashTransactionDescription(
 ): string {
   const ctx = tx.context;
   const ref = ctx?.reference ? ` (${ctx.reference})` : '';
+  const method = tx.method ?? ctx?.method ?? null;
+  const methodLabel = method && method !== 'cash' ? paymentMethodLabel(t, method) : null;
   const withProducts = (base: string) => {
     const names = (ctx?.productNames ?? []).filter(Boolean);
     return names.length ? `${base} – ${names.join(', ')}${ref}` : `${base}${ref}`;
   };
   switch (ctx?.kind) {
     case 'SALE':
-      return withProducts(t('cashSaleDesc'));
+      return withProducts(
+        methodLabel
+          ? locale === 'sw'
+            ? `${t('mvSale')} ya ${methodLabel}`
+            : `${methodLabel} ${t('mvSale')}`
+          : t('cashSaleDesc')
+      );
     case 'SALE_VOID':
-      return withProducts(t('voidedSaleDesc'));
+      return withProducts(methodLabel ? `${t('voidedSaleDesc')} (${methodLabel})` : t('voidedSaleDesc'));
     case 'PURCHASE': {
-      const parts = [ctx?.supplierName, (ctx?.productNames ?? []).join(', ')].filter(Boolean).join(' – ');
+      const parts = [methodLabel, ctx?.supplierName, (ctx?.productNames ?? []).join(', ')].filter(Boolean).join(' – ');
       return parts ? `${t('purchasePaymentDesc')} – ${parts}${ref}` : `${t('purchasePaymentDesc')}${ref}`;
     }
-    case 'LOAN_REPAYMENT':
-      return `${t('loanRepaymentDesc')}${ctx?.lender ? ` – ${ctx.lender}` : ''}${ref}`;
-    case 'LOAN_RECEIVED':
-      return `${t('loanReceivedDesc')}${ctx?.lender ? ` – ${ctx.lender}` : ''}${ref}`;
-    case 'CREDIT_PAYMENT':
-      return `${t('creditRepaymentDesc')}${ctx?.customerName ? ` – ${ctx.customerName}` : ''}${ref}`;
+    case 'LOAN_REPAYMENT': {
+      const parts = [ctx?.lender, methodLabel].filter(Boolean).join(' – ');
+      return `${t('loanRepaymentDesc')}${parts ? ` – ${parts}` : ''}${ref}`;
+    }
+    case 'LOAN_RECEIVED': {
+      const parts = [ctx?.lender, methodLabel].filter(Boolean).join(' – ');
+      return `${t('loanReceivedDesc')}${parts ? ` – ${parts}` : ''}${ref}`;
+    }
+    case 'CREDIT_PAYMENT': {
+      const parts = [ctx?.customerName, methodLabel].filter(Boolean).join(' – ');
+      return `${t('creditRepaymentDesc')}${parts ? ` – ${parts}` : ''}${ref}`;
+    }
     case 'OWNER': {
       const label =
         ctx?.ownerType === 'OPENING'
@@ -292,8 +307,10 @@ export function cashTransactionDescription(
             : t('drawings');
       return ctx?.note ? `${label} – ${ctx.note}` : label;
     }
-    default:
-      return localizeCashNote(locale, tx.note);
+    default: {
+      const note = localizeCashNote(locale, tx.note);
+      return methodLabel ? `${note} – ${methodLabel}` : note;
+    }
   }
 }
 

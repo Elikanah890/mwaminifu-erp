@@ -275,18 +275,18 @@ export class PurchaseService {
     const paymentStatus = newPaid >= purchase.total ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'UNPAID';
 
     const updated = await prisma.$transaction(async (tx) => {
-      if ((data.method || 'cash').toLowerCase() === 'cash') {
-        await tx.cashTransaction.create({
-          data: {
-            shopId: purchase.shopId,
-            type: 'PURCHASE',
-            amount: -amount,
-            reference: purchase.invoiceNo || purchase.id,
-            userId,
-            note: `Payment for purchase ${purchase.invoiceNo || purchase.id}`,
-          },
-        });
-      }
+      const method = (data.method || 'cash').toLowerCase();
+      await tx.cashTransaction.create({
+        data: {
+          shopId: purchase.shopId,
+          type: 'PURCHASE',
+          method,
+          amount: -amount,
+          reference: purchase.invoiceNo || purchase.id,
+          userId,
+          note: `Payment for purchase ${purchase.invoiceNo || purchase.id}`,
+        },
+      });
 
       return tx.purchase.update({
         where: { id: purchaseId },

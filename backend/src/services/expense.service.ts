@@ -286,6 +286,7 @@ export class ExpenseService {
           data: {
             shopId: expense.shopId,
             type: 'EXPENSE',
+            method: (expense.paymentMethod || 'cash').toLowerCase(),
             amount: -Math.abs(expense.amount),
             reference: expense.id,
             userId,

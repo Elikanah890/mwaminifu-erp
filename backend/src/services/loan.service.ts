@@ -62,6 +62,7 @@ export class LoanService {
         data: {
           shopId,
           type: 'LOAN_DISBURSEMENT',
+          method: 'cash',
           amount: Math.abs(data.amount),
           reference: created.id,
           userId,
@@ -138,18 +139,17 @@ export class LoanService {
         },
       });
 
-      if ((data.method || 'cash').toLowerCase() === 'cash') {
-        await tx.cashTransaction.create({
-          data: {
-            shopId: loan.shopId,
-            type: 'LOAN_REPAYMENT',
-            amount: -Math.abs(data.amount),
-            reference: created.id,
-            userId,
-            note: `Loan repayment to ${loan.lender}`,
-          },
-        });
-      }
+      await tx.cashTransaction.create({
+        data: {
+          shopId: loan.shopId,
+          type: 'LOAN_REPAYMENT',
+          method: (data.method || 'cash').toLowerCase(),
+          amount: -Math.abs(data.amount),
+          reference: created.id,
+          userId,
+          note: `Loan repayment to ${loan.lender}`,
+        },
+      });
 
       return created;
     });

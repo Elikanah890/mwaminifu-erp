@@ -272,18 +272,17 @@ export class CustomerService {
         },
       });
 
-      if ((data.method || 'cash').toLowerCase() === 'cash') {
-        await tx.cashTransaction.create({
-          data: {
-            shopId: customer.shopId,
-            type: 'CREDIT_COLLECTION',
-            amount: data.amount,
-            reference: created.id,
-            userId: userId || null,
-            note: `Credit repayment from ${customer.name}`,
-          },
-        });
-      }
+      await tx.cashTransaction.create({
+        data: {
+          shopId: customer.shopId,
+          type: 'CREDIT_COLLECTION',
+          method: (data.method || 'cash').toLowerCase(),
+          amount: data.amount,
+          reference: created.id,
+          userId: userId || null,
+          note: `Credit repayment from ${customer.name}`,
+        },
+      });
 
       return created;
     });

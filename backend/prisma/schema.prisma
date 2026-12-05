@@ -955,6 +955,7 @@ model CashTransaction {
   shopId    String
   shop      Shop     @relation(fields: [shopId], references: [id])
   type      String   // OPENING, SALE, PURCHASE, EXPENSE, WITHDRAWAL, DEPOSIT, REFUND, ADJUSTMENT, LOAN_DISBURSEMENT, LOAN_REPAYMENT, CREDIT_COLLECTION
+  method    String?  // cash, mpesa, tigo, airtel, halopesa, mixx, card, bank
   amount    Float
   reference String?
   userId    String?
@@ -964,6 +965,7 @@ model CashTransaction {
 
   @@index([shopId])
   @@index([type])
+  @@index([method])
   @@index([createdAt])
 }
 

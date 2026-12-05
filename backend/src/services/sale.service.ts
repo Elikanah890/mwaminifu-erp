@@ -388,18 +388,19 @@ export class SaleService {
 
       // Record cash transactions for cash payments (cash management trail)
       for (const payment of data.payments) {
-        if (payment.method.toLowerCase() === 'cash' && payment.amount > 0) {
-          await tx.cashTransaction.create({
-            data: {
-              shopId,
-              type: 'SALE',
-              amount: payment.amount,
-              reference: receiptNumber,
-              userId,
-              note: `Cash sale ${receiptNumber}`,
-            },
-          });
-        }
+        const method = payment.method.toLowerCase();
+        if (method === 'credit' || payment.amount <= 0) continue;
+        await tx.cashTransaction.create({
+          data: {
+            shopId,
+            type: 'SALE',
+            method,
+            amount: payment.amount,
+            reference: receiptNumber,
+            userId,
+            note: `${method === 'cash' ? 'Cash' : method} sale ${receiptNumber}`,
+          },
+        });
       }
 
       await tx.activityLog.create({
@@ -894,22 +895,26 @@ export class SaleService {
       }
     }
 
-    // Record the cash reversal for the cash portion of the original payment.
-    const cashPaid = payments.find((p) => p.method && p.method.toLowerCase() === 'cash');
-    if (cashPaid && cashPaid.amount > 0) {
-      const cashToReverse = Math.min(round2(cashPaid.amount), refundAmount);
-      if (cashToReverse > 0) {
-        await tx.cashTransaction.create({
-          data: {
-            shopId,
-            type: type === 'VOID' ? 'ADJUSTMENT' : 'REFUND',
-            amount: -cashToReverse,
-            reference,
-            userId,
-            note: `${type} ${reference}`,
-          },
-        });
-      }
+    // Reverse the non-credit portions using their original payment methods.
+    let remaining = refundAmount;
+    for (const payment of payments) {
+      if (remaining <= 0) break;
+      const method = (payment.method || '').toLowerCase();
+      if (!method || method === 'credit' || payment.amount <= 0) continue;
+      const part = Math.min(round2(payment.amount), remaining);
+      if (part <= 0) continue;
+      await tx.cashTransaction.create({
+        data: {
+          shopId,
+          type: type === 'VOID' ? 'ADJUSTMENT' : 'REFUND',
+          method,
+          amount: -part,
+          reference,
+          userId,
+          note: `${type} ${reference}`,
+        },
+      });
+      remaining = round2(remaining - part);
     }
   }
 

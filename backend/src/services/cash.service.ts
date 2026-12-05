@@ -162,6 +162,7 @@ export class CashService {
         context = {
           kind: isSaleReverse(tx) ? 'SALE_VOID' : 'SALE',
           reference: ref,
+          method: tx.method ?? null,
           customerName: sale?.customer?.name ?? null,
           productNames: names,
         };
@@ -173,6 +174,7 @@ export class CashService {
         context = {
           kind: 'PURCHASE',
           reference: ref,
+          method: tx.method ?? null,
           supplierName: purchase?.supplier?.name ?? null,
           productNames: ids.map((id) => productNames.get(id)).filter(Boolean),
         };
@@ -180,12 +182,14 @@ export class CashService {
         context = {
           kind: tx.type === 'LOAN_REPAYMENT' ? 'LOAN_REPAYMENT' : 'LOAN_RECEIVED',
           reference: ref,
+          method: tx.method ?? null,
           lender: lenderByRef.get(ref) ?? null,
         };
       } else if (creditRefs.has(ref)) {
         context = {
           kind: 'CREDIT_PAYMENT',
           reference: ref,
+          method: tx.method ?? null,
           customerName: creditByRef.get(ref)?.customer?.name ?? null,
         };
       }
@@ -250,7 +254,7 @@ export class CashService {
   async recordTransaction(
     shopId: string,
     userId: string,
-    data: { type: string; amount: number; note?: string; reference?: string }
+    data: { type: string; amount: number; method?: string; note?: string; reference?: string }
   ) {
     if (!CASH_TYPES.includes(data.type)) {
       throw { status: 422, code: 'VALIDATION_ERROR', message: `Invalid cash transaction type. Allowed: ${CASH_TYPES.join(', ')}` };
@@ -264,6 +268,7 @@ export class CashService {
       data: {
         shopId,
         type: data.type,
+        method: data.method ? data.method.toLowerCase() : 'cash',
         amount,
         note: data.note,
         reference: data.reference,

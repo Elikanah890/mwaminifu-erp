@@ -851,6 +851,7 @@ export interface CashTransaction {
   id: string;
   shopId: string;
   type: string;
+  method?: string | null;
   amount: number;
   reference?: string | null;
   note?: string | null;
