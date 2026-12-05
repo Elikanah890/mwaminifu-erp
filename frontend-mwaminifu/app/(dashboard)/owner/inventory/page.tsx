@@ -89,7 +89,7 @@ export default function OwnerInventoryPage() {
 
   const [form, setForm] = useState({
     name: '', sku: '', barcode: '', categoryId: '', brand: '', supplier: '',
-    costPrice: '', sellingPrice: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '',
+    costPrice: '', sellingPrice: '', maxDiscountPercent: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '',
   });
   const [images, setImages] = useState<string[]>([]);
   const [configs, setConfigs] = useState<UnitConfigForm[]>([]);
@@ -125,7 +125,7 @@ export default function OwnerInventoryPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ name: '', sku: '', barcode: '', categoryId: '', brand: '', supplier: '', costPrice: '', sellingPrice: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '' });
+    setForm({ name: '', sku: '', barcode: '', categoryId: '', brand: '', supplier: '', costPrice: '', sellingPrice: '', maxDiscountPercent: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '' });
     setImages([]);
     setConfigs([]);
     setHasOtherUnits(false);
@@ -137,7 +137,7 @@ export default function OwnerInventoryPage() {
     setEditing(p);
     setForm({
       name: p.name, sku: p.sku ?? '', barcode: p.barcode ?? '', categoryId: p.categoryId ?? '', brand: p.brand ?? '', supplier: p.supplier ?? '',
-      costPrice: String(p.costPrice), sellingPrice: String(p.sellingPrice), taxRate: String((p as unknown as { taxRate?: number }).taxRate ?? 0),
+      costPrice: String(p.costPrice), sellingPrice: String(p.sellingPrice), maxDiscountPercent: String(p.maxDiscountPercent ?? 0), taxRate: String((p as unknown as { taxRate?: number }).taxRate ?? 0),
       baseStock: String(p.baseUnitStock ?? p.stockQuantity), baseUnitName: p.baseUnitName ?? p.unit ?? 'piece',
       reorderLevel: String(p.reorderLevel), description: (p as unknown as { description?: string }).description ?? '',
     });
@@ -228,6 +228,7 @@ export default function OwnerInventoryPage() {
       supplier: form.supplier || undefined,
       costPrice: Number(form.costPrice) || 0,
       sellingPrice: Number(form.sellingPrice) || 0,
+      maxDiscountPercent: Number(form.maxDiscountPercent) || 0,
       taxRate: Number(form.taxRate) || 0,
       baseUnitName: form.baseUnitName || 'piece',
       baseUnitStock: Number(form.baseStock) || 0,
@@ -481,6 +482,13 @@ export default function OwnerInventoryPage() {
                 <label className="block text-sm font-medium text-foreground mb-1">{L.sellingPrice}</label>
                 <input required type="number" min={0} value={form.sellingPrice} onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })} className="input-field" />
               </div>
+              {can('products:discount') && (
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">{t('maxDiscountPercent')}</label>
+                  <input type="number" min={0} max={100} value={form.maxDiscountPercent} onChange={(e) => setForm({ ...form, maxDiscountPercent: e.target.value })} className="input-field" />
+                  <p className="mt-1 text-[11px] text-subtle-foreground">{t('maxDiscountHint')}</p>
+                </div>
+              )}
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">{L.stock}</label>
                 <input type="number" min={0} value={form.baseStock} onChange={(e) => setForm({ ...form, baseStock: e.target.value })} className="input-field" />

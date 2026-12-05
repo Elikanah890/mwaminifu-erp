@@ -37,6 +37,7 @@ export default function EmployeeInventoryPage() {
     barcode: '',
     costPrice: '',
     sellingPrice: '',
+    maxDiscountPercent: '',
     stockQuantity: '',
     reorderLevel: '10',
     baseUnitName: 'piece',
@@ -96,6 +97,7 @@ export default function EmployeeInventoryPage() {
         barcode: form.barcode.trim() || undefined,
         costPrice: Number(form.costPrice) || 0,
         sellingPrice: Number(form.sellingPrice) || 0,
+        ...(can('products:discount') ? { maxDiscountPercent: Number(form.maxDiscountPercent) || 0 } : {}),
         stockQuantity: Number(form.stockQuantity) || 0,
         reorderLevel: form.reorderLevel === '' ? undefined : Number(form.reorderLevel),
         baseUnitName: form.baseUnitName.trim() || 'piece',
@@ -118,6 +120,7 @@ export default function EmployeeInventoryPage() {
         barcode: '',
         costPrice: '',
         sellingPrice: '',
+        maxDiscountPercent: '',
         stockQuantity: '',
         reorderLevel: '10',
         baseUnitName: 'piece',
@@ -226,6 +229,13 @@ export default function EmployeeInventoryPage() {
               <input required type="number" min={0} value={form.sellingPrice} onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })} className="input-field" />
             </div>
           </div>
+          {can('products:discount') && (
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-1">{t('maxDiscountPercent')}</label>
+              <input type="number" min={0} max={100} value={form.maxDiscountPercent} onChange={(e) => setForm({ ...form, maxDiscountPercent: e.target.value })} className="input-field" />
+              <p className="mt-1 text-[11px] text-subtle-foreground">{t('maxDiscountHint')}</p>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-sm font-medium text-foreground mb-1">{t('stock')}</label>

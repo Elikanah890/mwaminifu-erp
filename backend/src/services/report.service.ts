@@ -58,7 +58,7 @@ export class ReportService {
         select: { grandTotal: true, discount: true, saleDate: true },
       }),
       prisma.expense.findMany({
-        where: { shopId, expenseDate: { gte: fromDate, lte: toDate } },
+        where: { shopId, deletedAt: null, expenseDate: { gte: fromDate, lte: toDate } },
         select: { amount: true, category: true },
       }),
       prisma.saleItem.findMany({
@@ -93,7 +93,7 @@ export class ReportService {
     const { fromDate, toDate } = this.getDateRange(period, from, to);
 
     const expenses = await prisma.expense.findMany({
-      where: { shopId, expenseDate: { gte: fromDate, lte: toDate } },
+      where: { shopId, deletedAt: null, expenseDate: { gte: fromDate, lte: toDate } },
       include: { user: { select: { name: true } } },
       orderBy: { expenseDate: 'desc' },
     });
@@ -173,7 +173,7 @@ export class ReportService {
         select: { grandTotal: true, paymentDetails: true, saleDate: true },
       }),
       prisma.expense.findMany({
-        where: { shopId, expenseDate: { gte: fromDate, lte: toDate } },
+        where: { shopId, deletedAt: null, expenseDate: { gte: fromDate, lte: toDate } },
         select: { amount: true, expenseDate: true },
       }),
       prisma.creditPayment.findMany({

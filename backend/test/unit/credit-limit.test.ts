@@ -1,9 +1,20 @@
 import { evaluateCreditLimit } from '../../src/utils/credit-limit';
 
 describe('evaluateCreditLimit', () => {
-  it('treats a missing or zero limit as unlimited (current behaviour)', () => {
-    expect(evaluateCreditLimit({ creditLimit: 0, outstandingBalance: 50_000, creditAmount: 10_000 }).allowed).toBe(true);
-    expect(evaluateCreditLimit({ creditLimit: null, outstandingBalance: 0, creditAmount: 10_000 }).enforced).toBe(false);
+  it('blocks credit when no limit is configured', () => {
+    const zero = evaluateCreditLimit({ creditLimit: 0, outstandingBalance: 50_000, creditAmount: 10_000 });
+    expect(zero.notConfigured).toBe(true);
+    expect(zero.enforced).toBe(true);
+    expect(zero.allowed).toBe(false);
+    const missing = evaluateCreditLimit({ creditLimit: null, outstandingBalance: 0, creditAmount: 10_000 });
+    expect(missing.notConfigured).toBe(true);
+    expect(missing.allowed).toBe(false);
+  });
+
+  it('allows an Owner override when no limit is configured', () => {
+    const result = evaluateCreditLimit({ creditLimit: 0, outstandingBalance: 0, creditAmount: 10_000, overrideAllowed: true });
+    expect(result.notConfigured).toBe(true);
+    expect(result.allowed).toBe(true);
   });
 
   it('allows a credit sale within the limit and reports available credit', () => {

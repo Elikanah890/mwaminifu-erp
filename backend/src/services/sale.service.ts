@@ -4,6 +4,9 @@ import { generateReceiptNumber } from '../utils/otp.util';
 import { shopService } from './shop.service';
 import { auditService } from './audit.service';
 import { evaluateCreditLimit } from '../utils/credit-limit';
+import { sellingUnitCost, isBelowCost } from '../utils/pricing';
+import { maxLineDiscount } from '../utils/discount';
+import { isSameBusinessDay } from '../utils/report-period';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -32,6 +35,7 @@ export class SaleService {
     opts: {
       requireOpenShift?: boolean;
       creditLimitOverride?: boolean;
+      allowBelowCostOverride?: boolean;
       actorRole?: string;
       actorPermissions?: string[];
     } = {}
@@ -78,8 +82,10 @@ export class SaleService {
         creditAmount: number;
         projectedOutstanding: number;
         excess: number;
+        reason?: string;
       } | null;
     } = { details: null };
+    const belowCostSales: Array<{ productId: string; productName: string; unitPrice: number; unitCost: number; quantity: number; unitName: string }> = [];
     try {
     sale = await prisma.$transaction(async (tx) => {
       const receiptNumber = generateReceiptNumber();
@@ -97,6 +103,8 @@ export class SaleService {
       }
 
       let totalAmount = 0;
+      let totalDiscountCap = 0;
+      let itemDiscountApplied = 0;
       const saleItems: Array<{
         productId: string;
         quantity: number;
@@ -188,8 +196,39 @@ export class SaleService {
         if (itemDiscount > item.quantity * resolvedUnitPrice) {
           throw { status: 422, code: 'VALIDATION_ERROR', message: `Discount cannot exceed the line total for "${product.name}"` };
         }
+        const itemDiscountCap = maxLineDiscount(resolvedUnitPrice, item.quantity, product.maxDiscountPercent);
+        if (itemDiscount > itemDiscountCap + 0.005) {
+          throw {
+            status: 422,
+            code: 'DISCOUNT_LIMIT_EXCEEDED',
+            message: `Discount for "${product.name}" exceeds its allowed limit of ${product.maxDiscountPercent || 0}%.`,
+          };
+        }
+        totalDiscountCap += itemDiscountCap;
+        itemDiscountApplied += itemDiscount;
         const itemTotal = item.quantity * resolvedUnitPrice - itemDiscount;
         const itemTax = item.tax || 0;
+
+        const unitCost = sellingUnitCost(product.costPrice, baseUnitsPerConfig);
+        const effectiveUnitPrice = item.quantity > 0 ? round2(itemTotal / item.quantity) : resolvedUnitPrice;
+        if (isBelowCost(effectiveUnitPrice, unitCost)) {
+          const overrideAllowed = opts.allowBelowCostOverride === true && opts.actorRole === 'BUSINESS_OWNER';
+          if (!overrideAllowed) {
+            throw {
+              status: 422,
+              code: 'BELOW_COST',
+              message: `"${product.name}" is priced below cost. Cost ${unitCost}, price ${effectiveUnitPrice}. Only the Owner can approve selling below cost.`,
+            };
+          }
+          belowCostSales.push({
+            productId: product.id,
+            productName: product.name,
+            unitPrice: effectiveUnitPrice,
+            unitCost,
+            quantity: item.quantity,
+            unitName,
+          });
+        }
 
         totalAmount += itemTotal;
 
@@ -257,6 +296,14 @@ export class SaleService {
       }
 
       const totalDiscount = data.discount || 0;
+      const remainingDiscountCap = Math.max(0, round2(totalDiscountCap - itemDiscountApplied));
+      if (totalDiscount > remainingDiscountCap + 0.005) {
+        throw {
+          status: 422,
+          code: 'DISCOUNT_LIMIT_EXCEEDED',
+          message: `Discount exceeds the product limit for this sale. Maximum allowed: ${remainingDiscountCap}.`,
+        };
+      }
       if (totalDiscount > totalAmount) {
         throw { status: 422, code: 'VALIDATION_ERROR', message: 'Discount cannot exceed the sale subtotal' };
       }
@@ -299,16 +346,27 @@ export class SaleService {
         if (!creditCustomer) {
           throw { status: 422, code: 'VALIDATION_ERROR', message: 'Customer does not belong to this shop' };
         }
+        const hasConfiguredLimit = !!creditCustomer.creditLimit && creditCustomer.creditLimit > 0;
+        // A configured limit can be overridden by the Owner or an employee
+        // holding credit:writeoff. A missing limit is a different case: only
+        // the Owner may approve it (or must set the limit first).
         const overrideAllowed =
           opts.creditLimitOverride === true &&
           (opts.actorRole === 'BUSINESS_OWNER' ||
-            (opts.actorPermissions ?? []).includes('credit:writeoff'));
+            (hasConfiguredLimit && (opts.actorPermissions ?? []).includes('credit:writeoff')));
         const creditCheck = evaluateCreditLimit({
           creditLimit: creditCustomer.creditLimit,
           outstandingBalance: creditCustomer.outstandingBalance,
           creditAmount: creditPayment.amount,
           overrideAllowed,
         });
+        if (creditCheck.notConfigured && !creditCheck.allowed) {
+          throw {
+            status: 422,
+            code: 'CREDIT_LIMIT_NOT_CONFIGURED',
+            message: 'This customer has no credit limit set. The Owner must set a limit or approve this credit sale.',
+          };
+        }
         if (creditCheck.exceeds && !creditCheck.allowed) {
           throw {
             status: 422,
@@ -316,7 +374,7 @@ export class SaleService {
             message: `Credit limit exceeded. Limit ${creditCheck.limit}, current debt ${creditCustomer.outstandingBalance}, projected ${creditCheck.projected}. Owner approval is required.`,
           };
         }
-        if (creditCheck.exceeds && creditCheck.allowed) {
+        if (creditCheck.allowed && (creditCheck.exceeds || creditCheck.notConfigured)) {
           creditOverride.details = {
             customerId: creditCustomer.id,
             customerName: creditCustomer.name,
@@ -325,6 +383,7 @@ export class SaleService {
             creditAmount: creditPayment.amount,
             projectedOutstanding: creditCheck.projected,
             excess: creditCheck.excess,
+            reason: creditCheck.notConfigured ? 'NO_LIMIT_SET' : 'LIMIT_EXCEEDED',
           };
         }
       }
@@ -433,6 +492,21 @@ export class SaleService {
         if (existing) return existing;
       }
       throw err;
+    }
+
+    if (belowCostSales.length > 0) {
+      await auditService.logDetailed({
+        shopId,
+        userId,
+        action: 'SALE_BELOW_COST_OVERRIDE',
+        entity: 'Sale',
+        entityId: sale.id,
+        newValue: {
+          receiptNumber: sale.receiptNumber,
+          items: belowCostSales,
+          approvedBy: userId,
+        },
+      });
     }
 
     const overrideDetails = creditOverride.details;
@@ -674,7 +748,23 @@ export class SaleService {
       prisma.sale.count({ where }),
     ]);
 
-    return { sales, total, page, limit };
+    const shiftIds = Array.from(new Set(sales.map((s) => s.shiftId).filter(Boolean))) as string[];
+    const openShifts = shiftIds.length
+      ? await prisma.shift.findMany({
+          where: { id: { in: shiftIds }, shopId, status: 'OPEN' },
+          select: { id: true },
+        })
+      : [];
+    const openShiftIds = new Set(openShifts.map((s) => s.id));
+    const now = new Date();
+    const withEligibility = sales.map((sale) => ({
+      ...sale,
+      canVoid:
+        sale.status === 'COMPLETED' &&
+        (isSameBusinessDay(sale.saleDate, now) || Boolean(sale.shiftId && openShiftIds.has(sale.shiftId))),
+    }));
+
+    return { sales: withEligibility, total, page, limit };
   }
 
   async getSale(saleId: string) {
@@ -926,6 +1016,23 @@ export class SaleService {
 
     if (!sale) {
       throw { status: 404, code: 'NOT_FOUND', message: 'Completed sale not found' };
+    }
+
+    const sameBusinessDay = isSameBusinessDay(sale.saleDate, new Date());
+    let openShift = false;
+    if (!sameBusinessDay && sale.shiftId) {
+      const shift = await prisma.shift.findFirst({
+        where: { id: sale.shiftId, shopId, status: 'OPEN' },
+        select: { id: true },
+      });
+      openShift = Boolean(shift);
+    }
+    if (!sameBusinessDay && !openShift) {
+      throw {
+        status: 422,
+        code: 'VOID_WINDOW_CLOSED',
+        message: 'Only sales from today (or from a shift that is still open) can be voided. Use Returns/Refund for older sales.',
+      };
     }
 
     const reason = data.reason && data.reason.trim() ? data.reason.trim() : 'Transaction voided';

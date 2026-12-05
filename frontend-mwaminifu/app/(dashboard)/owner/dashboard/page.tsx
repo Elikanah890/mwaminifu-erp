@@ -361,7 +361,7 @@ export default function OwnerDashboardPage() {
                       <td className="py-3">
                         <div className="flex items-center justify-end gap-1">
                           <Link href="/owner/sales/history" className="p-1.5 rounded-md text-muted-foreground hover:bg-muted" title={t('view')}><Eye size={15} /></Link>
-                          {s.status === 'COMPLETED' && (
+                          {s.status === 'COMPLETED' && s.canVoid && (
                             <button onClick={() => handleVoid(s.id)} disabled={busyId === s.id} className="p-1.5 rounded-md text-danger hover:bg-danger/10 disabled:opacity-50" title={t('voidSale')}><Ban size={15} /></button>
                           )}
                           {s.status === 'COMPLETED' && (

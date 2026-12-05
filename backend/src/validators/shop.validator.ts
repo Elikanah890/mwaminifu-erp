@@ -72,6 +72,7 @@ export const createProductSchema = z.object({
   sellingPrice: z.number().min(0).optional(),
   minPrice: z.number().min(0).optional(),
   maxPrice: z.number().min(0).optional(),
+  maxDiscountPercent: z.number().min(0).max(100).optional(),
   reorderLevel: z.number().int().min(0).optional(),
   stockQuantity: z.number().int().min(0).optional(),
   unit: z.string().optional(),
@@ -132,6 +133,7 @@ export const creditPaymentSchema = z.object({
   amount: z.number().positive(),
   paymentDate: z.string().optional(),
   method: z.string().optional(),
+  reference: z.string().max(120).optional(),
   saleId: z.string().optional(),
   notes: z.string().optional(),
 });

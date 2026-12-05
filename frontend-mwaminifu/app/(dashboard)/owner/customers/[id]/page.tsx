@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { apiClient } from '@/lib/api/client';
 import { useI18n } from '@/lib/context/I18nContext';
 import { CustomerProfile } from '@/lib/types';
-import { formatCurrency, formatDateTime, errorMessage } from '@/lib/format';
+import { formatCurrency, formatCreditLimit, formatDateTime, errorMessage } from '@/lib/format';
 import { saleProductNames, saleItemCount } from '@/lib/sale-summary';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonCard, EmptyState } from '@/components/Spinner';
@@ -14,7 +14,15 @@ import Modal from '@/components/Modal';
 import StatsCard from '@/components/StatsCard';
 import { Pill } from '@/components/StatusBadge';
 import { useToast } from '@/components/Toast';
+import { paymentMethodLabel } from '@/lib/i18n/labels';
+import PaymentReceiptModal, { PaymentReceiptData } from '@/components/PaymentReceiptModal';
 import { ArrowLeft, HandCoins, Share2 } from 'lucide-react';
+
+const PAYMENT_METHODS = ['cash', 'mpesa', 'tigo', 'airtel', 'halopesa', 'mixx', 'card', 'bank'];
+const todayInput = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
 
 const ledgerTypeKey = {
   CHARGE: 'ledgerCharge',
@@ -33,6 +41,10 @@ export default function CustomerProfilePage() {
   const [loading, setLoading] = useState(true);
   const [payOpen, setPayOpen] = useState(false);
   const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState('cash');
+  const [payDate, setPayDate] = useState(todayInput());
+  const [payReference, setPayReference] = useState('');
+  const [payReceipt, setPayReceipt] = useState<PaymentReceiptData | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const load = () => {
@@ -51,10 +63,27 @@ export default function CustomerProfilePage() {
     if (!profile) return;
     setSubmitting(true);
     try {
-      await apiClient.post(`/customers/${profile.id}/credit-payment`, { amount: Number(payAmount), method: 'cash' });
+      const amount = Number(payAmount);
+      const paidAt = payDate ? new Date(`${payDate}T12:00:00`).toISOString() : undefined;
+      const res = await apiClient.post<Record<string, unknown>>(`/customers/${profile.id}/credit-payment`, {
+        amount,
+        method: payMethod,
+        paymentDate: paidAt,
+        reference: payReference.trim() || undefined,
+      });
       toast(t('recordPayment'), 'success');
+      setPayReceipt({
+        receiptNumber: (res.data?.receiptNumber as string | undefined) ?? null,
+        customerName: profile.name,
+        amount,
+        method: payMethod,
+        paymentDate: (res.data?.paymentDate as string | undefined) ?? paidAt,
+        reference: payReference.trim() || null,
+        remainingBalance: Math.max(0, profile.outstandingBalance - amount),
+      });
       setPayOpen(false);
       setPayAmount('');
+      setPayReference('');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -66,7 +95,7 @@ export default function CustomerProfilePage() {
   const shareStatement = () => {
     if (!profile) return;
     const lines = (profile.recentPayments ?? []).map((p) => `${formatDateTime(p.paymentDate)} — ${formatCurrency(p.amount)}`).join('\n');
-    const text = `*${t('statement')}: ${profile.name}*\n${t('outstandingCredit')}: ${formatCurrency(profile.outstandingBalance)}\n${t('creditLimit')}: ${formatCurrency(profile.creditLimit)}\n\n${lines || t('noData')}`;
+    const text = `*${t('statement')}: ${profile.name}*\n${t('outstandingCredit')}: ${formatCurrency(profile.outstandingBalance)}\n${t('creditLimit')}: ${formatCreditLimit(profile.creditLimit, t('noCreditLimit'))}\n\n${lines || t('noData')}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -81,7 +110,7 @@ export default function CustomerProfilePage() {
         <div className="flex items-center gap-2">
           <button onClick={() => router.push('/owner/customers')} className="btn-outline inline-flex items-center gap-2 text-sm"><ArrowLeft size={16} /> {t('back')}</button>
           {profile && (profile.outstandingBalance > 0) && (
-            <button onClick={() => { setPayAmount(''); setPayOpen(true); }} className="btn-navy inline-flex items-center gap-2"><HandCoins size={16} /> {t('recordPayment')}</button>
+            <button onClick={() => { setPayAmount(''); setPayMethod('cash'); setPayDate(todayInput()); setPayReference(''); setPayOpen(true); }} className="btn-navy inline-flex items-center gap-2"><HandCoins size={16} /> {t('recordPayment')}</button>
           )}
           {profile && (
             <button onClick={shareStatement} className="btn-teal inline-flex items-center gap-2"><Share2 size={16} /> {t('sendReminder')}</button>
@@ -123,7 +152,7 @@ export default function CustomerProfilePage() {
             <StaggerItem><StatsCard title={t('totalPurchases')} value={formatCurrency(fs?.totalPurchases ?? 0)} tone="navy" /></StaggerItem>
             <StaggerItem><StatsCard title={t('totalPaid')} value={formatCurrency(fs?.totalPaid ?? 0)} tone="teal" /></StaggerItem>
             <StaggerItem><StatsCard title={t('outstandingCredit')} value={formatCurrency(fs?.outstandingBalance ?? 0)} tone="red" /></StaggerItem>
-            <StaggerItem><StatsCard title={t('creditLimit')} value={formatCurrency(fs?.creditLimit ?? 0)} tone="gold" /></StaggerItem>
+            <StaggerItem><StatsCard title={t('creditLimit')} value={formatCreditLimit(fs?.creditLimit, t('noCreditLimit'))} tone="gold" /></StaggerItem>
           </Stagger>
 
           <Reveal className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -194,9 +223,25 @@ export default function CustomerProfilePage() {
             <label className="block text-sm font-medium text-foreground mb-1">{t('amount')}</label>
             <input required type="number" min={1} max={profile?.outstandingBalance} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="input-field" />
           </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1">{t('paymentMethod')}</label>
+            <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="input-field">
+              {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{paymentMethodLabel(t, m)}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1">{t('paymentDate')}</label>
+            <input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="input-field" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1">{t('paymentReference')}</label>
+            <input value={payReference} onChange={(e) => setPayReference(e.target.value)} placeholder={t('referencePlaceholder')} className="input-field" />
+          </div>
           <button type="submit" disabled={submitting} className="btn-navy w-full">{submitting ? t('loading') : t('save')}</button>
         </form>
       </Modal>
+
+      <PaymentReceiptModal receipt={payReceipt} onClose={() => setPayReceipt(null)} />
     </PageWrapper>
   );
 }

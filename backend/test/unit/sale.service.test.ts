@@ -90,6 +90,7 @@ describe('saleService.createSale', () => {
 
 const completedSale = {
   id: 's1', customerId: null, receiptNumber: 'INV', grandTotal: 2000, status: 'COMPLETED',
+  saleDate: new Date(), shiftId: null,
   paymentDetails: [{ method: 'cash', amount: 2000 }],
   items: [{
     productId: 'p1', quantity: 2, unitPrice: 1000, total: 2000, unit: 'pc',

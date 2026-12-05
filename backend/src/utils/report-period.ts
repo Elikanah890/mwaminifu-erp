@@ -203,3 +203,11 @@ export function businessDateEnd(value?: string): Date | null {
   if (!parsed) return null;
   return new Date(eatMidnight(parsed.y, parsed.m, parsed.d).getTime() + DAY_MS - 1);
 }
+
+
+/** True when both instants fall on the same business-time calendar day. */
+export function isSameBusinessDay(a: Date, b: Date): boolean {
+  const pa = eatParts(a);
+  const pb = eatParts(b);
+  return pa.y === pb.y && pa.m === pb.m && pa.d === pb.d;
+}

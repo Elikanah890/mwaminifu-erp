@@ -26,7 +26,7 @@ export default function EmployeeCustomersPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [form, setForm] = useState({ name: '', phone: '', email: '', creditLimit: '' });
+  const [form, setForm] = useState({ name: '', phone: '', email: '' });
 
   const allowed = can('customers:view') || can('credit:read') || can('credit:create');
 
@@ -60,11 +60,10 @@ export default function EmployeeCustomersPage() {
         name: form.name.trim(),
         phone: form.phone.trim() || undefined,
         email: form.email.trim() || undefined,
-        creditLimit: Number(form.creditLimit) || 0,
       });
       toast(t('addCustomer'), 'success');
       setAddOpen(false);
-      setForm({ name: '', phone: '', email: '', creditLimit: '' });
+      setForm({ name: '', phone: '', email: '' });
       setRefreshKey((v) => v + 1);
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -138,10 +137,7 @@ export default function EmployeeCustomersPage() {
             <label className="block text-sm font-medium text-foreground mb-1">{t('email')}</label>
             <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="input-field" />
           </div>
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('creditLimit')}</label>
-            <input type="number" min={0} value={form.creditLimit} onChange={(e) => setForm({ ...form, creditLimit: e.target.value })} className="input-field" />
-          </div>
+          <p className="text-xs text-muted-foreground">{t('creditLimitOwnerOnly')}</p>
           <button type="submit" disabled={submitting} className="btn-navy w-full">{submitting ? t('saving') : t('addCustomer')}</button>
         </form>
       </Modal>

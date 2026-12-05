@@ -131,3 +131,7 @@ export function errorMessage(err: unknown): string {
   if (typeof e?.message === 'string' && e.message) return e.message;
   return 'Something went wrong';
 }
+
+export function formatCreditLimit(value: number | null | undefined, notSetLabel: string): string {
+  return value && value > 0 ? formatCurrency(value) : notSetLabel;
+}

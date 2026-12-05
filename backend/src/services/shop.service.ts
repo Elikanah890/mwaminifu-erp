@@ -237,7 +237,7 @@ export class ShopService {
         select: { quantity: true, costPrice: true, baseUnitsPerConfig: true, sale: { select: { saleDate: true } } },
       }),
       prisma.expense.findMany({
-        where: { shopId, approvalStatus: { not: 'REJECTED' }, expenseDate: { gte: twoWeeksAgo, lt: tomorrow } },
+        where: { shopId, deletedAt: null, approvalStatus: { not: 'REJECTED' }, expenseDate: { gte: twoWeeksAgo, lt: tomorrow } },
         select: { amount: true, expenseDate: true },
       }),
     ]);
@@ -401,7 +401,7 @@ export class ShopService {
         where: { sale: { shopId, status: 'COMPLETED', saleDate: { gte: monthStart } } },
         select: { quantity: true, costPrice: true, baseUnitsPerConfig: true },
       }),
-      prisma.expense.aggregate({ where: { shopId, approvalStatus: { not: 'REJECTED' }, expenseDate: { gte: monthStart } }, _sum: { amount: true } }),
+      prisma.expense.aggregate({ where: { shopId, deletedAt: null, approvalStatus: { not: 'REJECTED' }, expenseDate: { gte: monthStart } }, _sum: { amount: true } }),
       prisma.sale.groupBy({
         by: ['customerId'],
         where: { shopId, status: 'COMPLETED', saleDate: { gte: monthStart }, customerId: { not: null } },

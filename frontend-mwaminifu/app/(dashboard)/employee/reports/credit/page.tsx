@@ -6,7 +6,7 @@ import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { usePermissions } from '@/lib/context/PermissionsContext';
 import { CreditReport } from '@/lib/types';
-import { formatCurrency, formatDate, errorMessage } from '@/lib/format';
+import { formatCreditLimit, formatCurrency, formatDate, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import AccessDenied from '@/components/AccessDenied';
 import { SkeletonCard, SkeletonTable, EmptyState } from '@/components/Spinner';
@@ -68,7 +68,7 @@ export default function EmployeeCreditReportPage() {
                   <td className="px-4 py-3 font-medium text-foreground">{customer.name}</td>
                   <td className="px-4 py-3 text-muted-foreground">{customer.phone ?? '-'}</td>
                   <td className="px-4 py-3 text-right font-semibold text-danger">{formatCurrency(customer.outstandingBalance)}</td>
-                  <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(customer.creditLimit ?? 0)}</td>
+                  <td className="px-4 py-3 text-right text-muted-foreground">{formatCreditLimit(customer.creditLimit, t('noCreditLimit'))}</td>
                 </tr>
               ))}
             </tbody>

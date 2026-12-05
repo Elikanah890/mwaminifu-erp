@@ -276,6 +276,7 @@ model Product {
   sellingPrice    Float     @default(0)
   minPrice        Float?
   maxPrice        Float?
+  maxDiscountPercent Float @default(0)
   reorderLevel    Float     @default(10)
   stockQuantity   Float     @default(0)
   unit            String    @default("piece")
@@ -539,6 +540,8 @@ model CreditPayment {
   amount      Float
   paymentDate DateTime  @default(now())
   method      String    @default("cash")
+  reference   String?
+  receiptNumber String? @unique
   notes       String?
   syncStatus  SyncStatus @default(SYNCED)
   clientId    String?

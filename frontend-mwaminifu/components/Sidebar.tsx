@@ -164,7 +164,7 @@ const EMPLOYEE_NAV: NavGroup[] = [
     ],
   },
   { section: 'customers', items: [{ href: '/employee/customers', label: 'customers', icon: <Users size={18} />, permissions: ['customers:view', 'customers:create', 'customers:update', 'credit:read', 'credit:create'] }] },
-  { section: 'finance', items: [{ href: '/employee/expenses', label: 'expenses', icon: <Receipt size={18} />, permissions: ['expenses:read', 'expenses:create', 'expenses:approve'] }] },
+  { section: 'finance', items: [{ href: '/employee/expenses', label: 'expenses', icon: <Receipt size={18} />, permissions: ['expenses:read', 'expenses:create', 'expenses:approve', 'expenses:delete'] }] },
   { section: 'shifts', items: [{ href: '/employee/shift', label: 'currentShift', icon: <Clock size={18} />, permissions: ['shift:view', 'shift:open', 'shift:close'] }] },
   {
     section: 'reports',

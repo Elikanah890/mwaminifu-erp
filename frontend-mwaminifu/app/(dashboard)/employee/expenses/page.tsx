@@ -23,16 +23,21 @@ export default function EmployeeExpensesPage() {
   const { t, locale } = useI18n();
   const { can, loading: permsLoading } = usePermissions();
   const { toast } = useToast();
-  const allowed = can('expenses:read') || can('expenses:create') || can('expenses:approve');
+  const allowed = can('expenses:read') || can('expenses:create') || can('expenses:approve') || can('expenses:delete');
   const canRead = can('expenses:read');
   const canCreate = can('expenses:create');
   const canApprove = can('expenses:approve');
+  const canDelete = can('expenses:delete');
+  const isOwner = apiClient.getUser()?.role === 'BUSINESS_OWNER';
 
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Expense | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState({ category: 'Rent', amount: '', description: '', expenseDate: new Date().toISOString().slice(0, 10), paymentMethod: 'cash' });
 
   const load = () => {
@@ -101,14 +106,23 @@ export default function EmployeeExpensesPage() {
     }
   };
 
-  const remove = async (expense: Expense) => {
-    if (!window.confirm(`${t('delete')}?`)) return;
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    if (deleteReason.trim().length < 3) {
+      toast(t('deleteReasonRequired'), 'error');
+      return;
+    }
+    setDeleting(true);
     try {
-      await apiClient.del(`/expenses/${expense.id}`);
+      await apiClient.del(`/expenses/${deleteTarget.id}`, { reason: deleteReason.trim() });
       toast(t('delete'), 'success');
+      setDeleteTarget(null);
+      setDeleteReason('');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -160,7 +174,9 @@ export default function EmployeeExpensesPage() {
                             <button onClick={() => setApproval(expense, 'REJECTED')} className="text-danger hover:underline" title={t('reject')}><X size={14} /></button>
                           </>
                         )}
-                        {canCreate && <button onClick={() => remove(expense)} className="text-danger hover:underline" title={t('delete')}><Trash2 size={14} /></button>}
+                        {canDelete && ((expense.approvalStatus ?? 'APPROVED') !== 'APPROVED' || isOwner) && (
+                          <button onClick={() => { setDeleteTarget(expense); setDeleteReason(''); }} className="text-danger hover:underline" title={t('delete')}><Trash2 size={14} /></button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -203,6 +219,26 @@ export default function EmployeeExpensesPage() {
           <button type="submit" disabled={submitting} className="btn-navy w-full">{submitting ? t('saving') : t('save')}</button>
         </form>
       </Modal>
+      <Modal open={!!deleteTarget} title={t('confirmDelete')} onClose={() => setDeleteTarget(null)}>
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              {deleteTarget.category} — {formatCurrency(deleteTarget.amount)} · {formatDate(deleteTarget.expenseDate)}
+            </p>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-foreground">{t('deleteReasonLabel')}</label>
+              <textarea value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} className="input-field min-h-[72px]" />
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => setDeleteTarget(null)} className="btn-outline flex-1">{t('cancel')}</button>
+              <button onClick={confirmDelete} disabled={deleting} className="flex-1 rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                {deleting ? t('loading') : t('confirmDelete')}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
     </PageWrapper>
   );
 }

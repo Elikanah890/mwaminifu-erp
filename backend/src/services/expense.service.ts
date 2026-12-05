@@ -235,18 +235,57 @@ export class ExpenseService {
     });
   }
 
-  async deleteExpense(expenseId: string, userId: string) {
-    const expense = await prisma.expense.findUnique({ where: { id: expenseId } });
+  async deleteExpense(
+    expenseId: string,
+    userId: string,
+    actorRole: string,
+    data: { reason?: string } = {}
+  ) {
+    const reason = (data.reason || '').trim();
+    if (reason.length < 3) {
+      throw { status: 422, code: 'VALIDATION_ERROR', message: 'A deletion reason is required.' };
+    }
+
+    const expense = await prisma.expense.findFirst({ where: { id: expenseId, deletedAt: null } });
     if (!expense) {
       throw { status: 404, code: 'NOT_FOUND', message: 'Expense not found' };
     }
-    if (expense.approvalStatus === 'APPROVED') {
-      throw { status: 422, code: 'BUSINESS_RULE_VIOLATION', message: 'Approved expenses cannot be deleted. Reverse the expense instead.' };
+
+    // Approved expenses affect the cash ledger, so only the Owner may delete
+    // them (with a reason); everyone else must ask the Owner to correct it.
+    if (expense.approvalStatus === 'APPROVED' && actorRole !== 'BUSINESS_OWNER') {
+      throw {
+        status: 403,
+        code: 'FORBIDDEN',
+        message: 'Approved expenses can only be deleted by the Owner.',
+      };
     }
 
-    const result = await prisma.expense.update({
-      where: { id: expenseId },
-      data: { deletedAt: new Date() },
+    const result = await prisma.$transaction(async (tx) => {
+      if (expense.approvalStatus === 'APPROVED') {
+        const cash = await tx.cashTransaction.findFirst({
+          where: { type: 'EXPENSE', reference: expenseId },
+          orderBy: { createdAt: 'desc' },
+          select: { amount: true, method: true },
+        });
+        if (cash && cash.amount < 0) {
+          await tx.cashTransaction.create({
+            data: {
+              shopId: expense.shopId,
+              type: 'ADJUSTMENT',
+              method: cash.method ?? 'cash',
+              amount: Math.abs(cash.amount),
+              reference: expenseId,
+              userId,
+              note: `Expense deleted: ${reason}`,
+            },
+          });
+        }
+      }
+      return tx.expense.update({
+        where: { id: expenseId },
+        data: { deletedAt: new Date() },
+      });
     });
 
     await auditService.logDetailed({
@@ -255,7 +294,16 @@ export class ExpenseService {
       action: 'EXPENSE_DELETED',
       entity: 'Expense',
       entityId: expenseId,
-      oldValue: { amount: expense.amount, category: expense.category, approvalStatus: expense.approvalStatus },
+      oldValue: {
+        amount: expense.amount,
+        category: expense.category,
+        approvalStatus: expense.approvalStatus,
+      },
+      newValue: {
+        deleted: true,
+        reason,
+        cashReversed: expense.approvalStatus === 'APPROVED',
+      },
     });
 
     return result;

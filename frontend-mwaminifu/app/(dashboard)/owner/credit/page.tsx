@@ -5,7 +5,7 @@ import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { ReceivablesAging } from '@/lib/types';
-import { formatCurrency, errorMessage } from '@/lib/format';
+import { formatCreditLimit, formatCurrency, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonTable, EmptyState } from '@/components/Spinner';
 import StatsCard from '@/components/StatsCard';
@@ -66,7 +66,7 @@ export default function CreditPage() {
                   <td className="px-4 py-3 font-medium text-foreground">{c.name}</td>
                   <td className="px-4 py-3 text-muted-foreground">{c.phone ?? '-'}</td>
                   <td className="px-4 py-3 text-right font-semibold text-danger">{formatCurrency(c.outstandingBalance)}</td>
-                  <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(c.creditLimit)}</td>
+                  <td className="px-4 py-3 text-right text-muted-foreground">{formatCreditLimit(c.creditLimit, t('noCreditLimit'))}</td>
                   <td className="px-4 py-3"><Pill tone={c.bucket === '90+' ? 'red' : c.bucket === '61-90' ? 'amber' : 'teal'}>{bucketLabel[c.bucket] ?? c.bucket}</Pill></td>
                   <td className="px-4 py-3">{c.isBlacklisted ? <Pill tone="red">{t('blacklisted')}</Pill> : c.outstandingBalance > 0 ? (c.bucket === '61-90' || c.bucket === '90+' ? <Pill tone="red">{t('overdueDebt')}</Pill> : <Pill tone="amber">{t('owed')}</Pill>) : <Pill tone="green">{t('paidAll')}</Pill>}</td>
                 </tr>

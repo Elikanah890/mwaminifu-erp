@@ -12,7 +12,7 @@ const ROUTE_PERMISSIONS: Array<{ prefix: string; anyOf: string[] }> = [
   { prefix: '/employee/reports/valuation', anyOf: ['reports:valuation'] },
   { prefix: '/employee/reports', anyOf: ['reports:sales'] },
   { prefix: '/employee/employees', anyOf: ['employees:view'] },
-  { prefix: '/employee/expenses', anyOf: ['expenses:read', 'expenses:create', 'expenses:approve'] },
+  { prefix: '/employee/expenses', anyOf: ['expenses:read', 'expenses:create', 'expenses:approve', 'expenses:delete'] },
   { prefix: '/employee/purchases', anyOf: ['purchases:view', 'purchases:create', 'purchases:approve'] },
   { prefix: '/employee/customers', anyOf: ['customers:view', 'customers:create', 'customers:update', 'credit:read', 'credit:create'] },
   { prefix: '/employee/inventory', anyOf: ['inventory:view', 'products:view', 'products:create'] },

@@ -5,7 +5,7 @@ import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { Customer } from '@/lib/types';
-import { formatCurrency, formatDate, errorMessage } from '@/lib/format';
+import { formatCurrency, formatCreditLimit, formatDate, errorMessage } from '@/lib/format';
 import { saleProductNames, saleItemCount } from '@/lib/sale-summary';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonTable, SkeletonCard, EmptyState } from '@/components/Spinner';
@@ -14,10 +14,18 @@ import Modal from '@/components/Modal';
 import { Pill } from '@/components/StatusBadge';
 import { useToast } from '@/components/Toast';
 import { usePermissions } from '@/lib/context/PermissionsContext';
+import { paymentMethodLabel } from '@/lib/i18n/labels';
+import PaymentReceiptModal, { PaymentReceiptData } from '@/components/PaymentReceiptModal';
 import { Plus, HandCoins, FileText, Search, Pencil, Trash2, Download, User } from 'lucide-react';
 import Link from 'next/link';
 
 type CreditPayment = { id: string; amount: number; paymentDate: string; method: string; notes?: string | null };
+
+const PAYMENT_METHODS = ['cash', 'mpesa', 'tigo', 'airtel', 'halopesa', 'mixx', 'card', 'bank'];
+const todayInput = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
 
 export default function OwnerCustomersPage() {
   const { activeShopId, loading: shopLoading } = useShop();
@@ -34,6 +42,10 @@ export default function OwnerCustomersPage() {
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', email: '', address: '', notes: '', creditLimit: '' });
   const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState('cash');
+  const [payDate, setPayDate] = useState(todayInput());
+  const [payReference, setPayReference] = useState('');
+  const [payReceipt, setPayReceipt] = useState<PaymentReceiptData | null>(null);
   const [statement, setStatement] = useState<{ payments: CreditPayment[]; sales: Array<{ id: string; receiptNumber?: string | null; grandTotal: number; saleDate: string; items?: Array<{ quantity?: number | null; product?: { name?: string | null } | null }> }> } | null>(null);
 
   const load = () => {
@@ -105,10 +117,27 @@ export default function OwnerCustomersPage() {
     if (!payTarget) return;
     setSubmitting(true);
     try {
-      await apiClient.post(`/customers/${payTarget.id}/credit-payment`, { amount: Number(payAmount), method: 'cash' });
+      const amount = Number(payAmount);
+      const paidAt = payDate ? new Date(`${payDate}T12:00:00`).toISOString() : undefined;
+      const res = await apiClient.post<Record<string, unknown>>(`/customers/${payTarget.id}/credit-payment`, {
+        amount,
+        method: payMethod,
+        paymentDate: paidAt,
+        reference: payReference.trim() || undefined,
+      });
       toast(t('recordPayment'), 'success');
+      setPayReceipt({
+        receiptNumber: (res.data?.receiptNumber as string | undefined) ?? null,
+        customerName: payTarget.name,
+        amount,
+        method: payMethod,
+        paymentDate: (res.data?.paymentDate as string | undefined) ?? paidAt,
+        reference: payReference.trim() || null,
+        remainingBalance: Math.max(0, payTarget.outstandingBalance - amount),
+      });
       setPayTarget(null);
       setPayAmount('');
+      setPayReference('');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -188,7 +217,7 @@ export default function OwnerCustomersPage() {
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{c.phone ?? '-'}</td>
                   <td className="px-4 py-3 text-right font-semibold text-foreground">{formatCurrency(c.outstandingBalance)}</td>
-                  <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(c.creditLimit ?? 0)}</td>
+                  <td className="px-4 py-3 text-right text-muted-foreground">{formatCreditLimit(c.creditLimit, t('noCreditLimit'))}</td>
                   <td className="px-4 py-3">
                     {c.isBlacklisted ? <Pill tone="red">{t('blacklisted')}</Pill> : c.outstandingBalance > 0 ? <Pill tone="amber">{t('owed')}</Pill> : <Pill tone="green">{t('paidAll')}</Pill>}
                   </td>
@@ -197,7 +226,7 @@ export default function OwnerCustomersPage() {
                       <Link href={`/owner/customers/${c.id}`} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><User size={14} /> {t('viewProfile')}</Link>
                       <button onClick={() => openStatement(c)} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><FileText size={14} /></button>
                       {c.outstandingBalance > 0 && (
-                        <button onClick={() => { setPayTarget(c); setPayAmount(''); }} className="inline-flex items-center gap-1 text-xs font-medium text-secondary hover:underline"><HandCoins size={14} /></button>
+                        <button onClick={() => { setPayTarget(c); setPayAmount(''); setPayMethod('cash'); setPayDate(todayInput()); setPayReference(''); }} className="inline-flex items-center gap-1 text-xs font-medium text-secondary hover:underline"><HandCoins size={14} /></button>
                       )}
                       <button onClick={() => openEdit(c)} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><Pencil size={14} /></button>
                       <button onClick={() => remove(c)} className="inline-flex items-center gap-1 text-xs font-medium text-danger hover:underline"><Trash2 size={14} /></button>
@@ -232,7 +261,7 @@ export default function OwnerCustomersPage() {
           </div>
           <div>
             <label className="block text-sm font-medium text-foreground mb-1">{t('creditLimit')}</label>
-            <input type="number" min={0} value={form.creditLimit} onChange={(e) => setForm({ ...form, creditLimit: e.target.value })} className="input-field" />
+            <input type="number" min={0} placeholder={t('noCreditLimit')} value={form.creditLimit} onChange={(e) => setForm({ ...form, creditLimit: e.target.value })} className="input-field" />
           </div>
           <div>
             <label className="block text-sm font-medium text-foreground mb-1">{t('notes')}</label>
@@ -249,9 +278,25 @@ export default function OwnerCustomersPage() {
             <label className="block text-sm font-medium text-foreground mb-1">{t('amount')}</label>
             <input required type="number" min={1} max={payTarget?.outstandingBalance} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="input-field" />
           </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1">{t('paymentMethod')}</label>
+            <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="input-field">
+              {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{paymentMethodLabel(t, m)}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1">{t('paymentDate')}</label>
+            <input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="input-field" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1">{t('paymentReference')}</label>
+            <input value={payReference} onChange={(e) => setPayReference(e.target.value)} placeholder={t('referencePlaceholder')} className="input-field" />
+          </div>
           <button type="submit" disabled={submitting} className="btn-navy w-full">{submitting ? t('loading') : t('save')}</button>
         </form>
       </Modal>
+
+      <PaymentReceiptModal receipt={payReceipt} onClose={() => setPayReceipt(null)} />
 
       <Modal open={!!statementTarget} title={`${t('statement')} — ${statementTarget?.name ?? ''}`} onClose={() => setStatementTarget(null)} wide>
         {statementTarget && (

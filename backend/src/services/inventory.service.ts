@@ -198,6 +198,7 @@ export class InventoryService {
     sellingPrice?: number;
     minPrice?: number;
     maxPrice?: number;
+    maxDiscountPercent?: number;
     reorderLevel?: number;
     stockQuantity?: number;
     unit?: string;
@@ -217,7 +218,11 @@ export class InventoryService {
     images?: string[];
     barcode?: string;
     priceOverride?: boolean;
-  }, opts: { isOwner?: boolean } = {}) {
+  }, opts: { isOwner?: boolean; actorRole?: string; actorPermissions?: string[] } = {}) {
+    const canSetDiscount = opts.actorRole === 'BUSINESS_OWNER' || (opts.actorPermissions ?? []).includes('products:discount');
+    if (data.maxDiscountPercent !== undefined && !canSetDiscount) {
+      throw { status: 403, code: 'FORBIDDEN', message: 'Only the Owner or a user with the product-discount permission can set a product discount limit.' };
+    }
     // Spec 8.4.1 — reject a selling/min price at or below cost unless the Owner
     // has explicitly confirmed an override.
     const costPrice = data.costPrice || 0;
@@ -266,6 +271,7 @@ export class InventoryService {
             sellingPrice: data.sellingPrice || 0,
             minPrice: data.minPrice,
             maxPrice: data.maxPrice,
+            maxDiscountPercent: Math.max(0, Math.min(100, Number(data.maxDiscountPercent) || 0)),
             reorderLevel: data.reorderLevel || 10,
             stockQuantity: baseStock,
             unit: data.unit || baseUnitName,
@@ -352,6 +358,7 @@ export class InventoryService {
     sellingPrice?: number;
     minPrice?: number;
     maxPrice?: number;
+    maxDiscountPercent?: number;
     reorderLevel?: number;
     stockQuantity?: number;
     unit?: string;
@@ -372,7 +379,11 @@ export class InventoryService {
     barcode?: string;
     isActive?: boolean;
     priceOverride?: boolean;
-  }, opts: { isOwner?: boolean } = {}) {
+  }, opts: { isOwner?: boolean; actorRole?: string; actorPermissions?: string[] } = {}) {
+    const canSetDiscount = opts.actorRole === 'BUSINESS_OWNER' || (opts.actorPermissions ?? []).includes('products:discount');
+    if (data.maxDiscountPercent !== undefined && !canSetDiscount) {
+      throw { status: 403, code: 'FORBIDDEN', message: 'Only the Owner or a user with the product-discount permission can change a product discount limit.' };
+    }
     const existing = await prisma.product.findUnique({
       where: { id: productId },
       include: { unitConfigs: true },
@@ -394,7 +405,7 @@ export class InventoryService {
     const {
       priceOverride, unitConfigs, baseUnitStock, baseUnitName,
       name, sku, categoryId, supplier, supplierId, brand, description, taxRate, status,
-      costPrice, sellingPrice, minPrice, maxPrice, reorderLevel, stockQuantity, unit,
+      costPrice, sellingPrice, minPrice, maxPrice, maxDiscountPercent, reorderLevel, stockQuantity, unit,
       unitConversion, images, barcode, isActive,
     } = data;
     // Whitelist editable fields. Unknown/privileged keys (shopId, needsPriceReview,
@@ -403,6 +414,9 @@ export class InventoryService {
       name, sku, categoryId, supplier, supplierId, brand, description, taxRate, status,
       costPrice, sellingPrice, minPrice, maxPrice, reorderLevel, stockQuantity, unit,
       unitConversion, images, barcode, isActive,
+      ...(maxDiscountPercent !== undefined
+        ? { maxDiscountPercent: Math.max(0, Math.min(100, Number(maxDiscountPercent) || 0)) }
+        : {}),
     };
     const nextCost = rest.costPrice ?? existing.costPrice;
     const nextSelling = rest.sellingPrice !== undefined ? rest.sellingPrice : existing.sellingPrice;

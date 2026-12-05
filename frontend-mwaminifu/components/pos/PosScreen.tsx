@@ -9,7 +9,7 @@ import { usePermissions } from '@/lib/context/PermissionsContext';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { Product, Customer } from '@/lib/types';
-import { formatCurrency, formatDateTime, errorMessage, formatStockWithUnits, formatUnitName } from '@/lib/format';
+import { formatCurrency, formatCreditLimit, formatDateTime, errorMessage, formatStockWithUnits, formatUnitName } from '@/lib/format';
 import Modal from '@/components/Modal';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import { useBarcodeWedge } from '@/lib/hooks/useBarcodeWedge';
@@ -146,6 +146,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
   const { toast } = useToast();
   const { t } = useI18n();
   const { can } = usePermissions();
+  const isOwner = apiClient.getUser()?.role === 'BUSINESS_OWNER';
   const pathname = usePathname();
   const [notFoundBarcode, setNotFoundBarcode] = useState<string | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -207,6 +208,15 @@ export default function PosScreen({ shopId }: { shopId: string }) {
     }, 250);
     return () => window.clearTimeout(searchRef.current);
   }, [shopId, search, productsReload, t]);
+
+  const maxDiscountAllowed = useMemo(
+    () => Math.round(cart.reduce((sum, i) => sum + i.quantity * i.unitPrice * ((i.product.maxDiscountPercent || 0) / 100), 0) * 100) / 100,
+    [cart]
+  );
+
+  useEffect(() => {
+    setDiscount((prev) => Math.min(prev, maxDiscountAllowed));
+  }, [maxDiscountAllowed]);
 
   const totals = useMemo(() => {
     const subtotal = cart.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
@@ -354,6 +364,9 @@ export default function PosScreen({ shopId }: { shopId: string }) {
     return { min, max, negotiable: max > min };
   };
 
+  const unitCostOf = (item: CartItem) => (item.product.costPrice || 0) * (item.baseUnits || 1);
+  const isBelowCostLine = (item: CartItem) => unitCostOf(item) > 0 && item.unitPrice + 0.005 < unitCostOf(item);
+
   const saveCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCustomer.name.trim()) return;
@@ -364,7 +377,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
         phone: newCustomer.phone || undefined,
         email: newCustomer.email || undefined,
         address: newCustomer.address || undefined,
-        creditLimit: Number(newCustomer.creditLimit) || 0,
+        ...(isOwner ? { creditLimit: Number(newCustomer.creditLimit) || 0 } : {}),
       });
       const created = res.data;
       if (created) {
@@ -445,7 +458,16 @@ export default function PosScreen({ shopId }: { shopId: string }) {
       const customer = customers.find((c) => c.id === customerId);
       const limit = customer?.creditLimit ?? 0;
       const debt = customer?.outstandingBalance ?? 0;
-      if (customer && limit > 0 && debt + creditAmount > limit + 0.005) {
+      if (customer && limit <= 0) {
+        // No limit configured: only the Owner may approve this credit sale.
+        const warning = t('creditLimitNotSetWarning');
+        if (!isOwner) {
+          toast(warning, 'error');
+          return;
+        }
+        if (!window.confirm(`${warning}\n\n${t('overrideCreditConfirm')}`)) return;
+        overrideCreditLimit = true;
+      } else if (customer && debt + creditAmount > limit + 0.005) {
         const warning = t('creditLimitWarning')
           .replace('{limit}', formatCurrency(limit))
           .replace('{debt}', formatCurrency(debt));
@@ -456,6 +478,26 @@ export default function PosScreen({ shopId }: { shopId: string }) {
         if (!window.confirm(`${warning}\n\n${t('overrideCreditConfirm')}`)) return;
         overrideCreditLimit = true;
       }
+    }
+
+    if (discount > maxDiscountAllowed + 0.005) {
+      toast(t('discountExceedsProductLimit'), 'error');
+      return;
+    }
+
+    let allowBelowCostOverride = false;
+    const belowCostItem = cart.find(isBelowCostLine);
+    if (belowCostItem) {
+      const warning = t('belowCostWarning')
+        .replace('{product}', belowCostItem.product.name)
+        .replace('{cost}', formatCurrency(unitCostOf(belowCostItem)))
+        .replace('{price}', formatCurrency(belowCostItem.unitPrice));
+      if (!isOwner) {
+        toast(warning, 'error');
+        return;
+      }
+      if (!window.confirm(`${warning}\n\n${t('belowCostConfirm')}`)) return;
+      allowBelowCostOverride = true;
     }
 
     setSubmitting(true);
@@ -474,6 +516,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
         discount: discount || undefined,
         payments: effectivePayments,
         ...(overrideCreditLimit ? { overrideCreditLimit: true } : {}),
+        ...(allowBelowCostOverride ? { allowBelowCostOverride: true } : {}),
       });
       const receiptData = (res.data ?? null) as Record<string, unknown> | null;
       const receiptItems = Array.isArray(receiptData?.items)
@@ -628,6 +671,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-foreground truncate">{item.product.name}</p>
                       <p className="text-xs text-subtle-foreground">{item.unitName} × {item.quantity} · {formatCurrency(item.unitPrice)}</p>
+                      {isBelowCostLine(item) && <p className="text-[11px] font-semibold text-danger">{t('belowCostBadge')} · {formatCurrency(unitCostOf(item))}</p>}
                     </div>
                     <div className="flex items-center gap-1">
                       <button onClick={() => changeQty(key, -1)} className="p-1 text-muted-foreground hover:text-primary"><Minus size={14} /></button>
@@ -762,7 +806,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
               </div>
               <div className="flex justify-between text-xs text-muted-foreground">
                 <span>{t('creditLimit')}</span>
-                <span className="font-medium">{formatCurrency((quickView.creditLimit as number) ?? 0)}</span>
+                <span className="font-medium">{formatCreditLimit(quickView.creditLimit as number | undefined, t('noCreditLimit'))}</span>
               </div>
               <div className="flex justify-between text-xs text-muted-foreground">
                 <span>{t('totalPurchases')}</span>
@@ -773,13 +817,17 @@ export default function PosScreen({ shopId }: { shopId: string }) {
 
           <div className="flex items-center justify-between">
             <label className="text-sm text-muted-foreground">{t('discount')}</label>
-            <input
-              type="number"
-              min={0}
-              value={discount}
-              onChange={(e) => setDiscount(Number(e.target.value) || 0)}
-              className="max-w-[120px] px-2 py-1.5 border border-border-strong rounded-md text-sm text-right"
-            />
+            <div className="text-right">
+              <input
+                type="number"
+                min={0}
+                max={maxDiscountAllowed}
+                value={discount}
+                onChange={(e) => setDiscount(Math.min(Number(e.target.value) || 0, maxDiscountAllowed))}
+                className="max-w-[120px] px-2 py-1.5 border border-border-strong rounded-md text-sm text-right"
+              />
+              <p className="mt-1 text-[11px] text-subtle-foreground">{t('maxDiscountForSale')}: {formatCurrency(maxDiscountAllowed)}</p>
+            </div>
           </div>
 
           <div className="flex items-center justify-between border-t border-border pt-3">
@@ -916,10 +964,14 @@ export default function PosScreen({ shopId }: { shopId: string }) {
             <label className="block text-sm font-medium text-foreground mb-1">{t('address')}</label>
             <input value={newCustomer.address} onChange={(e) => setNewCustomer({ ...newCustomer, address: e.target.value })} className="input-field" />
           </div>
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('creditLimit')}</label>
-            <input type="number" min={0} value={newCustomer.creditLimit} onChange={(e) => setNewCustomer({ ...newCustomer, creditLimit: e.target.value })} className="input-field" />
-          </div>
+          {isOwner ? (
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-1">{t('creditLimit')}</label>
+              <input type="number" min={0} placeholder={t('noCreditLimit')} value={newCustomer.creditLimit} onChange={(e) => setNewCustomer({ ...newCustomer, creditLimit: e.target.value })} className="input-field" />
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">{t('creditLimitOwnerOnly')}</p>
+          )}
           <button type="submit" disabled={savingCustomer} className="btn-navy w-full">{savingCustomer ? t('loading') : t('save')}</button>
         </form>
       </Modal>

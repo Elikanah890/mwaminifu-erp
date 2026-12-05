@@ -478,6 +478,7 @@ export interface Product {
   sellingPrice: number;
   minPrice?: number | null;
   maxPrice?: number | null;
+  maxDiscountPercent?: number;
   reorderLevel: number;
   stockQuantity: number;
   unit: string;
@@ -518,6 +519,7 @@ export interface SaleListItem {
   taxAmount: number;
   grandTotal: number;
   status: 'COMPLETED' | 'SUSPENDED' | 'REFUNDED' | 'VOIDED';
+  canVoid?: boolean;
   paymentMethod?: string | null;
   receiptNumber?: string | null;
   user?: { id?: string; name: string } | null;

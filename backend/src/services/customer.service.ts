@@ -1,6 +1,7 @@
 import prisma from '../config/database';
 import { Prisma } from '@prisma/client';
 import { auditService } from './audit.service';
+import { generateReceiptNumber } from '../utils/otp.util';
 
 export class CustomerService {
   async listCustomers(shopId: string, filters: { page?: number; limit?: number; search?: string }) {
@@ -37,7 +38,10 @@ export class CustomerService {
     address?: string;
     notes?: string;
     creditLimit?: number;
-  }, userId?: string) {
+  }, userId?: string, actorRole?: string) {
+    if (actorRole !== 'BUSINESS_OWNER' && Number(data.creditLimit || 0) > 0) {
+      throw { status: 403, code: 'FORBIDDEN', message: 'Only the Owner can set a customer credit limit.' };
+    }
     if (data.clientId) {
       const existing = await prisma.customer.findFirst({
         where: { shopId, clientId: data.clientId },
@@ -157,7 +161,13 @@ export class CustomerService {
     creditLimit?: number;
     isBlacklisted?: boolean;
     status?: string;
-  }) {
+  }, actorRole?: string) {
+    if (actorRole !== 'BUSINESS_OWNER' && data.creditLimit !== undefined) {
+      const current = await prisma.customer.findUnique({ where: { id: customerId }, select: { creditLimit: true } });
+      if (Number(data.creditLimit) !== Number(current?.creditLimit ?? 0)) {
+        throw { status: 403, code: 'FORBIDDEN', message: 'Only the Owner can change a customer credit limit.' };
+      }
+    }
     // Whitelist editable fields: balances, shop ownership and soft-delete
     // flags must never be settable from a request body (mass assignment).
     return prisma.customer.update({
@@ -218,6 +228,7 @@ export class CustomerService {
     amount: number;
     paymentDate?: string;
     method?: string;
+    reference?: string;
     saleId?: string;
     notes?: string;
   }, userId?: string) {
@@ -239,6 +250,10 @@ export class CustomerService {
       };
     }
 
+    const paidAt = data.paymentDate ? new Date(data.paymentDate) : new Date();
+    const method = (data.method || 'cash').toLowerCase();
+    const reference = data.reference?.trim() || null;
+    const receiptNumber = generateReceiptNumber().replace('INV', 'RCP');
     const payment = await prisma.$transaction(async (tx) => {
       const updatedCustomer = await tx.customer.update({
         where: { id: customerId },
@@ -254,10 +269,13 @@ export class CustomerService {
           clientId: data.clientId ?? null,
           saleId: data.saleId,
           amount: data.amount,
-          paymentDate: data.paymentDate ? new Date(data.paymentDate) : new Date(),
-          method: data.method || 'cash',
+          paymentDate: paidAt,
+          method,
+          reference,
+          receiptNumber,
           notes: data.notes,
         },
+        include: { customer: { select: { id: true, name: true, phone: true } } },
       });
 
       await tx.creditLedgerEntry.create({
@@ -268,7 +286,8 @@ export class CustomerService {
           balanceAfter: updatedCustomer.outstandingBalance,
           referenceId: created.id,
           referenceType: 'PAYMENT',
-          description: data.notes || 'Credit repayment',
+          description: data.notes || `Credit repayment${reference ? ` (Ref: ${reference})` : ''}`,
+          createdAt: paidAt,
         },
       });
 
@@ -276,11 +295,12 @@ export class CustomerService {
         data: {
           shopId: customer.shopId,
           type: 'CREDIT_COLLECTION',
-          method: (data.method || 'cash').toLowerCase(),
+          method,
           amount: data.amount,
           reference: created.id,
           userId: userId || null,
-          note: `Credit repayment from ${customer.name}`,
+          note: `Credit repayment from ${customer.name}${reference ? ` (Ref: ${reference})` : ''}`,
+          createdAt: paidAt,
         },
       });
 
@@ -293,7 +313,7 @@ export class CustomerService {
       action: 'PAYMENT_RECORDED',
       entity: 'Customer',
       entityId: customerId,
-      newValue: { amount: data.amount, method: data.method || 'cash' },
+      newValue: { amount: data.amount, method, reference, paymentDate: paidAt, receiptNumber },
     });
 
     return payment;

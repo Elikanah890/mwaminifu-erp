@@ -36,6 +36,9 @@ export default function OwnerExpensesPage() {
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Expense | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const [period, setPeriod] = useState<ReportPeriod>('month');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -131,17 +134,28 @@ export default function OwnerExpensesPage() {
     }
   };
 
-  const deleteExpense = async (e: Expense) => {
-    if (!window.confirm(`${t('delete')}?`)) return;
-    setSubmitting(true);
+  const deleteExpense = (e: Expense) => {
+    setDeleteTarget(e);
+    setDeleteReason('');
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    if (deleteReason.trim().length < 3) {
+      toast(t('deleteReasonRequired'), 'error');
+      return;
+    }
+    setDeleting(true);
     try {
-      await apiClient.del(`/expenses/${e.id}`);
+      await apiClient.del(`/expenses/${deleteTarget.id}`, { reason: deleteReason.trim() });
       toast(t('delete'), 'success');
+      setDeleteTarget(null);
+      setDeleteReason('');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {
-      setSubmitting(false);
+      setDeleting(false);
     }
   };
 
@@ -292,7 +306,9 @@ export default function OwnerExpensesPage() {
                                   <button onClick={() => setApproval(e, 'REJECTED')} className="text-danger hover:underline" title={t('reject')}><X size={14} /></button>
                                 </>
                               )}
-                              <button onClick={() => deleteExpense(e)} className="text-danger hover:underline" title={t('delete')}><Trash2 size={14} /></button>
+                              {can('expenses:delete') && (
+                                <button onClick={() => deleteExpense(e)} className="text-danger hover:underline" title={t('delete')}><Trash2 size={14} /></button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -429,6 +445,26 @@ export default function OwnerExpensesPage() {
           )}
           <button type="submit" disabled={submitting} className="btn-navy w-full">{submitting ? t('loading') : t('save')}</button>
         </form>
+      </Modal>
+
+      <Modal open={!!deleteTarget} title={t('confirmDelete')} onClose={() => setDeleteTarget(null)}>
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              {labelForCategory(deleteTarget.category)} — {formatCurrency(deleteTarget.amount)} · {formatDate(deleteTarget.expenseDate)}
+            </p>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-foreground">{t('deleteReasonLabel')}</label>
+              <textarea value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} className="input-field min-h-[72px]" />
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => setDeleteTarget(null)} className="btn-outline flex-1">{t('cancel')}</button>
+              <button onClick={confirmDelete} disabled={deleting} className="flex-1 rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                {deleting ? t('loading') : t('confirmDelete')}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
 
     </PageWrapper>

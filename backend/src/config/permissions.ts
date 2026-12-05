@@ -20,6 +20,7 @@ export const PERMISSION = {
   PRODUCTS_CREATE: 'products:create',
   PRODUCTS_UPDATE: 'products:update',
   PRODUCTS_DELETE: 'products:delete',
+  PRODUCTS_DISCOUNT: 'products:discount',
   INVENTORY_VIEW: 'inventory:view',
   INVENTORY_ADJUST: 'inventory:adjust',
 
@@ -36,6 +37,7 @@ export const PERMISSION = {
   EXPENSES_CREATE: 'expenses:create',
   EXPENSES_APPROVE: 'expenses:approve',
   EXPENSES_READ: 'expenses:read',
+  EXPENSES_DELETE: 'expenses:delete',
 
   // Purchases / suppliers
   PURCHASES_VIEW: 'purchases:view',

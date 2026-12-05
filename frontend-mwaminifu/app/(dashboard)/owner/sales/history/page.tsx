@@ -216,7 +216,9 @@ export default function SalesHistoryPage() {
                       {s.status === 'COMPLETED' && (
                         <>
                           <button onClick={() => { setRefundTarget(s); setReason(''); }} className="inline-flex items-center gap-1 text-xs font-medium text-secondary hover:underline"><RotateCcw size={14} /> {t('returns')}</button>
-                          <button onClick={() => { setVoidTarget(s); setReason(''); }} className="inline-flex items-center gap-1 text-xs font-medium text-danger hover:underline"><X size={14} /> {t('voidSale')}</button>
+                          {s.canVoid && (
+                            <button onClick={() => { setVoidTarget(s); setReason(''); }} className="inline-flex items-center gap-1 text-xs font-medium text-danger hover:underline"><X size={14} /> {t('voidSale')}</button>
+                          )}
                         </>
                       )}
                     </div>

@@ -218,7 +218,7 @@ router.post('/shops/:shopId/expenses', authMiddleware, requireShopAccess(), requ
 router.get('/shops/:shopId/expenses', authMiddleware, requireShopAccess(), requirePermission('expenses:read'), expenseController.list.bind(expenseController));
 router.get('/expenses/:id', authMiddleware, requireEntityAccess('expense'), requirePermission('expenses:read'), expenseController.get.bind(expenseController));
 router.put('/expenses/:id', authMiddleware, requireEntityAccess('expense'), requirePermission('expenses:create'), expenseController.update.bind(expenseController));
-router.delete('/expenses/:id', authMiddleware, requireEntityAccess('expense'), requirePermission('expenses:create'), expenseController.delete.bind(expenseController));
+router.delete('/expenses/:id', authMiddleware, requireEntityAccess('expense'), requirePermission('expenses:delete'), expenseController.delete.bind(expenseController));
 router.put('/expenses/:id/approve', authMiddleware, requireEntityAccess('expense'), requirePermission('expenses:approve'), expenseController.approve.bind(expenseController));
 router.put('/expenses/:id/reject', authMiddleware, requireEntityAccess('expense'), requirePermission('expenses:approve'), expenseController.reject.bind(expenseController));
 router.get('/shops/:shopId/expense-categories', authMiddleware, requireShopAccess(), requireAnyPermission(['expenses:create', 'expenses:read', 'expenses:approve']), expenseController.listCategories.bind(expenseController));

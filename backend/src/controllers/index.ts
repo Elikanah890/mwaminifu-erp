@@ -98,6 +98,7 @@ export class SaleController {
       const sale = await saleService.createSale(req.params.shopId, req.user!.userId, req.body, {
         requireOpenShift: req.user!.role === 'EMPLOYEE' && tracksShift,
         creditLimitOverride: req.body.overrideCreditLimit === true,
+        allowBelowCostOverride: req.body.allowBelowCostOverride === true,
         actorRole: req.user!.role,
         actorPermissions: Array.from(permissions),
       });
@@ -216,14 +217,14 @@ export class InventoryController {
 
   async create(req: Request, res: Response, next: NextFunction) {
     try {
-      const product = await inventoryService.createProduct(req.params.shopId, req.user!.userId, req.body, { isOwner: req.user!.role === 'BUSINESS_OWNER' });
+      const product = await inventoryService.createProduct(req.params.shopId, req.user!.userId, req.body, { isOwner: req.user!.role === 'BUSINESS_OWNER', actorRole: req.user!.role, actorPermissions: req.user!.permissions || [] });
       res.status(201).json({ success: true, data: product, message: 'Product created', timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
 
   async update(req: Request, res: Response, next: NextFunction) {
     try {
-      const product = await inventoryService.updateProduct(req.params.id, req.body, { isOwner: req.user!.role === 'BUSINESS_OWNER' });
+      const product = await inventoryService.updateProduct(req.params.id, req.body, { isOwner: req.user!.role === 'BUSINESS_OWNER', actorRole: req.user!.role, actorPermissions: req.user!.permissions || [] });
       res.json({ success: true, data: product, message: 'Product updated', timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
@@ -386,7 +387,7 @@ export class CustomerController {
 
   async create(req: Request, res: Response, next: NextFunction) {
     try {
-      const customer = await customerService.createCustomer(req.params.shopId, req.body, req.user!.userId);
+      const customer = await customerService.createCustomer(req.params.shopId, req.body, req.user!.userId, req.user!.role);
       res.status(201).json({ success: true, data: customer, message: 'Customer created', timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
@@ -407,7 +408,7 @@ export class CustomerController {
 
   async update(req: Request, res: Response, next: NextFunction) {
     try {
-      const customer = await customerService.updateCustomer(req.params.id, req.body);
+      const customer = await customerService.updateCustomer(req.params.id, req.body, req.user!.role);
       res.json({ success: true, data: customer, message: 'Customer updated', timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
@@ -479,7 +480,8 @@ export class ExpenseController {
 
   async delete(req: Request, res: Response, next: NextFunction) {
     try {
-      const expense = await expenseService.deleteExpense(req.params.id, req.user!.userId);
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason : undefined;
+      const expense = await expenseService.deleteExpense(req.params.id, req.user!.userId, req.user!.role, { reason });
       res.json({ success: true, data: expense, message: 'Expense deleted', timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }

@@ -210,7 +210,7 @@ export class AnalyticsService {
         select: { quantity: true, costPrice: true, total: true, baseUnitsPerConfig: true, productId: true, product: { select: { name: true, category: { select: { name: true } } } } },
       }),
       prisma.expense.findMany({
-        where: { shopId, expenseDate: { gte: fromDate, lte: toDate } },
+        where: { shopId, deletedAt: null, expenseDate: { gte: fromDate, lte: toDate } },
         select: { amount: true, category: true },
       }),
     ]);
@@ -292,7 +292,7 @@ export class AnalyticsService {
         select: { quantity: true, costPrice: true, baseUnitsPerConfig: true },
       }),
       prisma.expense.aggregate({
-        where: { shopId, expenseDate: { gte: fromDate, lte: toDate } },
+        where: { shopId, deletedAt: null, expenseDate: { gte: fromDate, lte: toDate } },
         _sum: { amount: true },
       }),
       financialsService.getCashBalance(shopId),
