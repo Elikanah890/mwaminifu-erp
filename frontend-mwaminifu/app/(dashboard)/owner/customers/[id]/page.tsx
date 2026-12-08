@@ -23,6 +23,7 @@ const todayInput = () => {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
+const nowTime = () => new Date().toTimeString().slice(0, 5);
 
 const ledgerTypeKey = {
   CHARGE: 'ledgerCharge',
@@ -43,6 +44,7 @@ export default function CustomerProfilePage() {
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('cash');
   const [payDate, setPayDate] = useState(todayInput());
+  const [payTime, setPayTime] = useState(nowTime());
   const [payReference, setPayReference] = useState('');
   const [payReceipt, setPayReceipt] = useState<PaymentReceiptData | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -64,14 +66,14 @@ export default function CustomerProfilePage() {
     setSubmitting(true);
     try {
       const amount = Number(payAmount);
-      const paidAt = payDate ? new Date(`${payDate}T12:00:00`).toISOString() : undefined;
+      const paidAt = payDate ? new Date(`${payDate}T${payTime || '00:00'}:00`).toISOString() : undefined;
       const res = await apiClient.post<Record<string, unknown>>(`/customers/${profile.id}/credit-payment`, {
         amount,
         method: payMethod,
         paymentDate: paidAt,
         reference: payReference.trim() || undefined,
       });
-      toast(t('recordPayment'), 'success');
+      toast(t('paymentRecorded'), 'success');
       setPayReceipt({
         receiptNumber: (res.data?.receiptNumber as string | undefined) ?? null,
         customerName: profile.name,
@@ -94,7 +96,7 @@ export default function CustomerProfilePage() {
 
   const shareStatement = () => {
     if (!profile) return;
-    const lines = (profile.recentPayments ?? []).map((p) => `${formatDateTime(p.paymentDate)} — ${formatCurrency(p.amount)}`).join('\n');
+    const lines = (profile.recentPayments ?? []).map((p) => `${formatDateTime(p.paymentDate)} — ${formatCurrency(p.amount)}${p.receiptNumber || p.reference ? ` (${p.receiptNumber || p.reference})` : ''}`).join('\n');
     const text = `*${t('statement')}: ${profile.name}*\n${t('outstandingCredit')}: ${formatCurrency(profile.outstandingBalance)}\n${t('creditLimit')}: ${formatCreditLimit(profile.creditLimit, t('noCreditLimit'))}\n\n${lines || t('noData')}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
@@ -110,7 +112,7 @@ export default function CustomerProfilePage() {
         <div className="flex items-center gap-2">
           <button onClick={() => router.push('/owner/customers')} className="btn-outline inline-flex items-center gap-2 text-sm"><ArrowLeft size={16} /> {t('back')}</button>
           {profile && (profile.outstandingBalance > 0) && (
-            <button onClick={() => { setPayAmount(''); setPayMethod('cash'); setPayDate(todayInput()); setPayReference(''); setPayOpen(true); }} className="btn-navy inline-flex items-center gap-2"><HandCoins size={16} /> {t('recordPayment')}</button>
+            <button onClick={() => { setPayAmount(''); setPayMethod('cash'); setPayDate(todayInput()); setPayTime(nowTime()); setPayReference(''); setPayOpen(true); }} className="btn-navy inline-flex items-center gap-2"><HandCoins size={16} /> {t('recordPayment')}</button>
           )}
           {profile && (
             <button onClick={shareStatement} className="btn-teal inline-flex items-center gap-2"><Share2 size={16} /> {t('sendReminder')}</button>
@@ -202,7 +204,10 @@ export default function CustomerProfilePage() {
                   <tbody className="divide-y divide-border">
                     {profile.ledger.map((l) => (
                       <tr key={l.id} className="hover:bg-muted transition-colors">
-                        <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{formatDateTime(l.createdAt)}</td>
+                        <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                          {formatDateTime(l.createdAt)}
+                          {(l.receiptNumber || l.reference) && <span className="block text-xs text-subtle-foreground">{l.receiptNumber || l.reference}</span>}
+                        </td>
                         <td className="px-4 py-3"><Pill tone={l.type === 'CHARGE' ? 'amber' : 'green'}>{ledgerTypeKey[l.type as keyof typeof ledgerTypeKey] ? t(ledgerTypeKey[l.type as keyof typeof ledgerTypeKey]) : l.type}</Pill></td>
                         <td className="px-4 py-3 text-right font-semibold">{formatCurrency(l.amount)}</td>
                         <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(l.balanceAfter)}</td>
@@ -229,9 +234,15 @@ export default function CustomerProfilePage() {
               {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{paymentMethodLabel(t, m)}</option>)}
             </select>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('paymentDate')}</label>
-            <input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="input-field" />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-1">{t('paymentDate')}</label>
+              <input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="input-field" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-1">{t('time')}</label>
+              <input type="time" value={payTime} onChange={(e) => setPayTime(e.target.value)} className="input-field" />
+            </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-foreground mb-1">{t('paymentReference')}</label>

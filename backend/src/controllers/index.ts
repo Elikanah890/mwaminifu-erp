@@ -99,6 +99,7 @@ export class SaleController {
         requireOpenShift: req.user!.role === 'EMPLOYEE' && tracksShift,
         creditLimitOverride: req.body.overrideCreditLimit === true,
         allowBelowCostOverride: req.body.allowBelowCostOverride === true,
+        allowDiscountOverride: req.body.allowDiscountOverride === true,
         actorRole: req.user!.role,
         actorPermissions: Array.from(permissions),
       });
@@ -591,6 +592,13 @@ export class ReportController {
   async expenses(req: Request, res: Response, next: NextFunction) {
     try {
       const data = await reportService.expensesReport(req.params.shopId, (req.query.period as ReportPeriod) || 'month', req.query.from as string, req.query.to as string);
+      res.json({ success: true, data, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
+  async discounts(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await reportService.discountsReport(req.params.shopId, (req.query.period as ReportPeriod) || 'month', req.query.from as string, req.query.to as string);
       res.json({ success: true, data, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }

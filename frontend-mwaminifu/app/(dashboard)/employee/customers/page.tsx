@@ -61,7 +61,7 @@ export default function EmployeeCustomersPage() {
         phone: form.phone.trim() || undefined,
         email: form.email.trim() || undefined,
       });
-      toast(t('addCustomer'), 'success');
+      toast(t('customerAddedSuccess'), 'success');
       setAddOpen(false);
       setForm({ name: '', phone: '', email: '' });
       setRefreshKey((v) => v + 1);

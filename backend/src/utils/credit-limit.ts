@@ -31,7 +31,7 @@ export function evaluateCreditLimit(input: CreditLimitEvaluationInput): CreditLi
       enforced: true,
       notConfigured: true,
       exceeds: false,
-      allowed: input.overrideAllowed === true,
+      allowed: false,
       limit: 0,
       projected,
       available: 0,

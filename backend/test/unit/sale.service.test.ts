@@ -208,6 +208,17 @@ describe('saleService.voidSale', () => {
     expect(mockPrisma.stockAdjustment.create).toHaveBeenCalled();
   });
 
+  it('rejects voiding a sale from a previous business day', async () => {
+    mockPrisma.sale.findFirst.mockResolvedValue({
+      ...completedSale,
+      saleDate: new Date(Date.now() - 48 * 60 * 60 * 1000),
+    });
+    await expect(saleService.voidSale('s1', SHOP, USER, { reason: 'Mistake' })).rejects.toMatchObject({
+      status: 422,
+      code: 'VOID_WINDOW_CLOSED',
+    });
+  });
+
   it('throws 404 for a missing completed sale', async () => {
     mockPrisma.sale.findFirst.mockResolvedValue(null);
     await expect(saleService.voidSale('x', SHOP, USER, {})).rejects.toMatchObject({ status: 404 });

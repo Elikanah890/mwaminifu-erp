@@ -277,6 +277,8 @@ model Product {
   minPrice        Float?
   maxPrice        Float?
   maxDiscountPercent Float @default(0)
+  maxDiscountType    String @default("PERCENT")
+  maxDiscountValue   Float  @default(0)
   reorderLevel    Float     @default(10)
   stockQuantity   Float     @default(0)
   unit            String    @default("piece")
@@ -407,6 +409,7 @@ model SaleItem {
   product     Product @relation(fields: [productId], references: [id])
   quantity    Float   @default(1)
   unitPrice   Float   @default(0)
+  originalUnitPrice Float?
   costPrice   Float   @default(0)
   discount    Float   @default(0)
   tax         Float   @default(0)

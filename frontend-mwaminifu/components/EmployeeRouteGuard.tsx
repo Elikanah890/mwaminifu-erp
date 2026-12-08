@@ -9,9 +9,7 @@ import { SkeletonTable } from '@/components/Spinner';
 const ROUTE_PERMISSIONS: Array<{ prefix: string; anyOf: string[] }> = [
   { prefix: '/employee/reports/inventory', anyOf: ['reports:inventory'] },
   { prefix: '/employee/reports/credit', anyOf: ['reports:credit'] },
-  { prefix: '/employee/reports/valuation', anyOf: ['reports:valuation'] },
   { prefix: '/employee/reports', anyOf: ['reports:sales'] },
-  { prefix: '/employee/employees', anyOf: ['employees:view'] },
   { prefix: '/employee/expenses', anyOf: ['expenses:read', 'expenses:create', 'expenses:approve', 'expenses:delete'] },
   { prefix: '/employee/purchases', anyOf: ['purchases:view', 'purchases:create', 'purchases:approve'] },
   { prefix: '/employee/customers', anyOf: ['customers:view', 'customers:create', 'customers:update', 'credit:read', 'credit:create'] },
@@ -21,9 +19,14 @@ const ROUTE_PERMISSIONS: Array<{ prefix: string; anyOf: string[] }> = [
   { prefix: '/employee/activity', anyOf: ['sales:view'] },
 ];
 
+const BLOCKED_PREFIXES = ['/employee/reports/valuation', '/employee/employees'];
+
 export default function EmployeeRouteGuard({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { can, loading } = usePermissions();
+  if (BLOCKED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) {
+    return <AccessDenied />;
+  }
   const rule = ROUTE_PERMISSIONS.find((r) => pathname === r.prefix || pathname.startsWith(`${r.prefix}/`));
 
   if (!rule) return <>{children}</>;

@@ -19,44 +19,81 @@ import { Package, PackageMinus, Plus, Search, Pencil, Trash2, Upload, X, Downloa
 
 const UNITS = ['piece', 'pack', 'bottle', 'box', 'carton', 'kg', 'gram', 'litre', 'millilitre', 'metre', 'dozen', 'tray', 'loaf', 'tube', 'ream'];
 
-// Bilingual labels (Swahili / English) so shop owners who don't read English
-// can still understand every field. Kept local to this owner-only form.
-const L = {
-  name: 'Jina la Bidhaa / Product Name',
-  category: 'Kategoria / Category',
-  smallestUnit: 'Kipimo Kidogo / Smallest Unit',
+// Labels follow the selected UI language (no mixed Swahili/English).
+const L_SW = {
+  name: 'Jina la Bidhaa',
+  category: 'Kategoria',
+  smallestUnit: 'Kipimo Kidogo',
   smallestUnitHelp: 'Kipimo unachohesabu bidhaa (mfano: piece, kg)',
-  costPrice: 'Bei ya Kununua / Cost Price',
+  costPrice: 'Bei ya Kununua',
   costPriceHelp: 'Bei unayonunua kwa kipimo kidogo',
-  sellingPrice: 'Bei ya Kuuza / Selling Price',
-  stock: 'Idadi Iliyopo / Stock on hand',
-  reorder: 'Kikomo cha Kuagiza / Reorder Level',
+  sellingPrice: 'Bei ya Kuuza',
+  stock: 'Idadi Iliyopo',
+  reorder: 'Kikomo cha Kuagiza',
   reorderHelp: 'Tahadhari utakapofikia idadi hii',
-  image: 'Picha / Image',
-  otherUnits: 'Vipimo Vingine / Other Units',
+  image: 'Picha',
+  otherUnits: 'Vipimo Vingine',
   otherUnitsQ: 'Unauza kwa kipimo kingine? (Carton, Box)',
-  unitName: 'Jina la Kipimo / Unit Name',
-  contains: 'Kina vitengo / Contains units',
+  unitName: 'Jina la Kipimo',
+  contains: 'Kina vitengo',
   containsHelp: 'Carton moja ina piece ngapi?',
-  defaultLabel: 'Chaguo-msingi / Default',
-  addUnit: 'Ongeza Kipimo / Add Unit',
-  advanced: 'Chaguo Zaidi / Advanced',
-  tax: 'Kodi / Tax',
-  brand: 'Chapa / Brand',
-  supplier: 'Msambazaji / Supplier',
-  barcode: 'Msimbo wa Baa / Barcode',
-  price: 'Bei / Price',
-  pricingMode: 'Aina ya Bei / Pricing Mode',
-  fixed: 'Isiyobadilika / Fixed',
-  fluctuating: 'Inayobadilika / Fluctuating',
-  minPrice: 'Chini / Min',
-  maxPrice: 'Juu / Max',
-  description: 'Maelezo / Description',
-  scanCamera: 'Changanua kwa Kamera / Scan with camera',
+  defaultLabel: 'Chaguo-msingi',
+  addUnit: 'Ongeza Kipimo',
+  advanced: 'Chaguo Zaidi',
+  tax: 'Kodi',
+  brand: 'Chapa',
+  supplier: 'Msambazaji',
+  barcode: 'Msimbo wa Baa',
+  price: 'Bei',
+  pricingMode: 'Aina ya Bei',
+  fixed: 'Isiyobadilika',
+  fluctuating: 'Inayobadilika',
+  minPrice: 'Chini',
+  maxPrice: 'Juu',
+  description: 'Maelezo',
+  scanCamera: 'Changanua kwa Kamera',
   needOneUnit: 'Ongeza kipimo kimoja angalau (mfano: Carton)',
   duplicateUnit: 'Kipimo hiki kimejirudia — vitengo vya jina moja haviruhusiwi',
   unitSameAsBase: 'Jina la kipimo hiki ni sawa na kipimo kidogo',
   baseUnitsTooSmall: 'Idadi ya vitengo lazima iwe zaidi ya 1',
+};
+
+const L_EN = {
+  name: 'Product name',
+  category: 'Category',
+  smallestUnit: 'Smallest unit',
+  smallestUnitHelp: 'The unit you count this product in (e.g. piece, kg)',
+  costPrice: 'Purchase price',
+  costPriceHelp: 'The price you buy at for the smallest unit',
+  sellingPrice: 'Selling price',
+  stock: 'Stock on hand',
+  reorder: 'Reorder level',
+  reorderHelp: 'Alert when stock reaches this quantity',
+  image: 'Image',
+  otherUnits: 'Other units',
+  otherUnitsQ: 'Do you sell in another unit? (Carton, Box)',
+  unitName: 'Unit name',
+  contains: 'Contains units',
+  containsHelp: 'How many pieces are in one carton?',
+  defaultLabel: 'Default',
+  addUnit: 'Add unit',
+  advanced: 'Advanced',
+  tax: 'Tax',
+  brand: 'Brand',
+  supplier: 'Supplier',
+  barcode: 'Barcode',
+  price: 'Price',
+  pricingMode: 'Pricing mode',
+  fixed: 'Fixed',
+  fluctuating: 'Fluctuating',
+  minPrice: 'Min',
+  maxPrice: 'Max',
+  description: 'Description',
+  scanCamera: 'Scan with camera',
+  needOneUnit: 'Add at least one unit (e.g. Carton)',
+  duplicateUnit: 'This unit is repeated — units with the same name are not allowed',
+  unitSameAsBase: 'This unit name matches the smallest unit',
+  baseUnitsTooSmall: 'The number of units must be greater than 1',
 };
 
 type UnitConfigForm = {
@@ -75,7 +112,8 @@ const emptyConfig = (): UnitConfigForm => ({
 
 export default function OwnerInventoryPage() {
   const { activeShopId, loading: shopLoading } = useShop();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const L = locale === 'sw' ? L_SW : L_EN;
   const { toast } = useToast();
   const { can } = usePermissions();
   const [products, setProducts] = useState<Product[]>([]);
@@ -89,7 +127,7 @@ export default function OwnerInventoryPage() {
 
   const [form, setForm] = useState({
     name: '', sku: '', barcode: '', categoryId: '', brand: '', supplier: '',
-    costPrice: '', sellingPrice: '', maxDiscountPercent: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '',
+    costPrice: '', sellingPrice: '', maxDiscountType: 'PERCENT', maxDiscountValue: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '',
   });
   const [images, setImages] = useState<string[]>([]);
   const [configs, setConfigs] = useState<UnitConfigForm[]>([]);
@@ -125,7 +163,7 @@ export default function OwnerInventoryPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ name: '', sku: '', barcode: '', categoryId: '', brand: '', supplier: '', costPrice: '', sellingPrice: '', maxDiscountPercent: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '' });
+    setForm({ name: '', sku: '', barcode: '', categoryId: '', brand: '', supplier: '', costPrice: '', sellingPrice: '', maxDiscountType: 'PERCENT', maxDiscountValue: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '' });
     setImages([]);
     setConfigs([]);
     setHasOtherUnits(false);
@@ -137,7 +175,7 @@ export default function OwnerInventoryPage() {
     setEditing(p);
     setForm({
       name: p.name, sku: p.sku ?? '', barcode: p.barcode ?? '', categoryId: p.categoryId ?? '', brand: p.brand ?? '', supplier: p.supplier ?? '',
-      costPrice: String(p.costPrice), sellingPrice: String(p.sellingPrice), maxDiscountPercent: String(p.maxDiscountPercent ?? 0), taxRate: String((p as unknown as { taxRate?: number }).taxRate ?? 0),
+      costPrice: String(p.costPrice), sellingPrice: String(p.sellingPrice), maxDiscountType: p.maxDiscountType ?? 'PERCENT', maxDiscountValue: String(p.maxDiscountValue ?? p.maxDiscountPercent ?? 0), taxRate: String((p as unknown as { taxRate?: number }).taxRate ?? 0),
       baseStock: String(p.baseUnitStock ?? p.stockQuantity), baseUnitName: p.baseUnitName ?? p.unit ?? 'piece',
       reorderLevel: String(p.reorderLevel), description: (p as unknown as { description?: string }).description ?? '',
     });
@@ -228,7 +266,8 @@ export default function OwnerInventoryPage() {
       supplier: form.supplier || undefined,
       costPrice: Number(form.costPrice) || 0,
       sellingPrice: Number(form.sellingPrice) || 0,
-      maxDiscountPercent: Number(form.maxDiscountPercent) || 0,
+      maxDiscountType: form.maxDiscountType,
+      maxDiscountValue: Number(form.maxDiscountValue) || 0,
       taxRate: Number(form.taxRate) || 0,
       baseUnitName: form.baseUnitName || 'piece',
       baseUnitStock: Number(form.baseStock) || 0,
@@ -279,7 +318,7 @@ export default function OwnerInventoryPage() {
     if (!window.confirm(`${t('archive')} ${p.name}?`)) return;
     try {
       await apiClient.del(`/products/${p.id}`);
-      toast(t('archive'), 'success');
+      toast(t('archivedSuccessfully'), 'success');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -296,7 +335,7 @@ export default function OwnerInventoryPage() {
         reason: adjustForm.reason,
         unitConfigId: adjustForm.unitConfigId || undefined,
       });
-      toast(t('adjust'), 'success');
+      toast(t('adjustmentSaved'), 'success');
       setAdjustTarget(null);
       setAdjustForm({ quantityChange: '', reason: '', unitConfigId: '' });
       load();
@@ -344,7 +383,7 @@ export default function OwnerInventoryPage() {
         value: Number(bulkForm.value),
         field: bulkForm.field,
       });
-      toast(t('update'), 'success');
+      toast(t('savedChanges'), 'success');
       setBulkOpen(false);
       load();
     } catch (err) {
@@ -483,10 +522,16 @@ export default function OwnerInventoryPage() {
                 <input required type="number" min={0} value={form.sellingPrice} onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })} className="input-field" />
               </div>
               {can('products:discount') && (
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">{t('maxDiscountPercent')}</label>
-                  <input type="number" min={0} max={100} value={form.maxDiscountPercent} onChange={(e) => setForm({ ...form, maxDiscountPercent: e.target.value })} className="input-field" />
-                  <p className="mt-1 text-[11px] text-subtle-foreground">{t('maxDiscountHint')}</p>
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-foreground mb-1">{t('maxDiscount')}</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select value={form.maxDiscountType} onChange={(e) => setForm({ ...form, maxDiscountType: e.target.value })} className="input-field">
+                      <option value="PERCENT">{t('percentOption')}</option>
+                      <option value="AMOUNT">{t('amountOption')}</option>
+                    </select>
+                    <input type="number" min={0} max={form.maxDiscountType === 'PERCENT' ? 100 : undefined} value={form.maxDiscountValue} onChange={(e) => setForm({ ...form, maxDiscountValue: e.target.value })} className="input-field" />
+                  </div>
+                  <p className="text-[11px] text-subtle-foreground">{t('maxDiscountHint')}</p>
                 </div>
               )}
               <div>

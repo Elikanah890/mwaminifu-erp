@@ -124,7 +124,7 @@ export default function PurchasesPage() {
         discount: Number(form.discount) || 0,
         status: 'ORDERED',
       });
-      toast(t('addPurchase'), 'success');
+      toast(t('purchaseRecorded'), 'success');
       setCreateOpen(false);
       setForm({ supplierId: '', invoiceNo: '', tax: '', discount: '' });
       setLines([]);
@@ -141,7 +141,7 @@ export default function PurchasesPage() {
     setSubmitting(true);
     try {
       await apiClient.post(`/purchases/${receiveTarget.id}/receive`, { receivedAll: receiveAll });
-      toast(t('receiveStock'), 'success');
+      toast(t('stockReceived'), 'success');
       setReceiveTarget(null);
       load();
     } catch (err) {
@@ -157,7 +157,7 @@ export default function PurchasesPage() {
     setSubmitting(true);
     try {
       await apiClient.post(`/purchases/${payTarget.id}/pay`, { amount: Number(payForm.amount), method: payForm.method });
-      toast(t('recordPayment'), 'success');
+      toast(t('paymentRecorded'), 'success');
       setPayTarget(null);
       load();
     } catch (err) {
@@ -258,7 +258,7 @@ export default function PurchasesPage() {
     setCancelling(true);
     try {
       await apiClient.put(`/purchases/${cancelTarget.id}/cancel`, { reason: cancelReason.trim() || undefined });
-      toast(t('cancel'), 'success');
+      toast(t('cancelledSuccessfully'), 'success');
       setCancelTarget(null);
       setCancelReason('');
       load();

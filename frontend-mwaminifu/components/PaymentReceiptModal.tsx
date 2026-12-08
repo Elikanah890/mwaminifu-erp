@@ -3,7 +3,7 @@
 import Modal from '@/components/Modal';
 import { useI18n } from '@/lib/context/I18nContext';
 import { paymentMethodLabel } from '@/lib/i18n/labels';
-import { formatCurrency, formatDate } from '@/lib/format';
+import { formatCurrency, formatDateTime } from '@/lib/format';
 
 export type PaymentReceiptData = {
   receiptNumber?: string | null;
@@ -36,7 +36,7 @@ export default function PaymentReceiptModal({
       [t('customer'), receipt.customerName],
       [t('amount'), formatCurrency(receipt.amount)],
       [t('paymentMethod'), paymentMethodLabel(t, receipt.method)],
-      [t('paymentDate'), receipt.paymentDate ? formatDate(receipt.paymentDate) : formatDate(new Date().toISOString())],
+      [t('paymentDate'), receipt.paymentDate ? formatDateTime(receipt.paymentDate) : formatDateTime(new Date().toISOString())],
       [t('paymentReference'), receipt.reference || '-'],
       [t('outstandingCredit'), formatCurrency(receipt.remainingBalance)],
     ];
@@ -59,7 +59,7 @@ export default function PaymentReceiptModal({
             <div className="flex justify-between py-1"><span className="text-muted-foreground">{t('customer')}</span><span className="font-semibold">{receipt.customerName}</span></div>
             <div className="flex justify-between py-1"><span className="text-muted-foreground">{t('amount')}</span><span className="font-semibold">{formatCurrency(receipt.amount)}</span></div>
             <div className="flex justify-between py-1"><span className="text-muted-foreground">{t('paymentMethod')}</span><span>{paymentMethodLabel(t, receipt.method)}</span></div>
-            <div className="flex justify-between py-1"><span className="text-muted-foreground">{t('paymentDate')}</span><span>{formatDate(receipt.paymentDate || new Date().toISOString())}</span></div>
+            <div className="flex justify-between py-1"><span className="text-muted-foreground">{t('paymentDate')}</span><span>{formatDateTime(receipt.paymentDate || new Date().toISOString())}</span></div>
             <div className="flex justify-between py-1"><span className="text-muted-foreground">{t('paymentReference')}</span><span>{receipt.reference || '-'}</span></div>
             <div className="flex justify-between py-1 border-t border-border mt-2 pt-2"><span className="text-muted-foreground">{t('outstandingCredit')}</span><span className="font-bold">{formatCurrency(receipt.remainingBalance)}</span></div>
           </div>

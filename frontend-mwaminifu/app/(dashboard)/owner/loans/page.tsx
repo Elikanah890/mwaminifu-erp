@@ -63,10 +63,10 @@ export default function OwnerLoansPage() {
       const body = { lender: form.lender, amount: Number(form.amount), interestRate: Number(form.interestRate) || 0, dueDate: form.dueDate || undefined, notes: form.notes || undefined };
       if (editing) {
         await apiClient.put(`/loans/${editing.id}`, body);
-        toast(t('update'), 'success');
+        toast(t('savedChanges'), 'success');
       } else {
         await apiClient.post(`/shops/${activeShopId}/loans`, body);
-        toast(t('create'), 'success');
+        toast(t('createdSuccessfully'), 'success');
       }
       setAddOpen(false);
       load();
@@ -83,7 +83,7 @@ export default function OwnerLoansPage() {
     setSubmitting(true);
     try {
       await apiClient.post(`/loans/${repayTarget.id}/repay`, { amount: Number(repayAmount), method: 'cash' });
-      toast(t('recordPayment'), 'success');
+      toast(t('paymentRecorded'), 'success');
       setRepayTarget(null);
       setRepayAmount('');
       load();
@@ -98,7 +98,7 @@ export default function OwnerLoansPage() {
     if (!window.confirm(`${t('delete')} ${l.lender}?`)) return;
     try {
       await apiClient.del(`/loans/${l.id}`);
-      toast(t('delete'), 'success');
+      toast(t('deletedSuccessfully'), 'success');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');

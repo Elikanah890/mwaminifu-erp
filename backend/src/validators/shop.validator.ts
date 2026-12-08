@@ -73,6 +73,8 @@ export const createProductSchema = z.object({
   minPrice: z.number().min(0).optional(),
   maxPrice: z.number().min(0).optional(),
   maxDiscountPercent: z.number().min(0).max(100).optional(),
+  maxDiscountType: z.enum(['PERCENT', 'AMOUNT']).optional(),
+  maxDiscountValue: z.number().min(0).optional(),
   reorderLevel: z.number().int().min(0).optional(),
   stockQuantity: z.number().int().min(0).optional(),
   unit: z.string().optional(),

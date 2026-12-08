@@ -199,6 +199,8 @@ export class InventoryService {
     minPrice?: number;
     maxPrice?: number;
     maxDiscountPercent?: number;
+    maxDiscountType?: string;
+    maxDiscountValue?: number;
     reorderLevel?: number;
     stockQuantity?: number;
     unit?: string;
@@ -220,9 +222,13 @@ export class InventoryService {
     priceOverride?: boolean;
   }, opts: { isOwner?: boolean; actorRole?: string; actorPermissions?: string[] } = {}) {
     const canSetDiscount = opts.actorRole === 'BUSINESS_OWNER' || (opts.actorPermissions ?? []).includes('products:discount');
-    if (data.maxDiscountPercent !== undefined && !canSetDiscount) {
+    const discountProvided = data.maxDiscountType !== undefined || data.maxDiscountValue !== undefined || data.maxDiscountPercent !== undefined;
+    if (discountProvided && !canSetDiscount) {
       throw { status: 403, code: 'FORBIDDEN', message: 'Only the Owner or a user with the product-discount permission can set a product discount limit.' };
     }
+    const discountType = (data.maxDiscountType || 'PERCENT').toUpperCase() === 'AMOUNT' ? 'AMOUNT' : 'PERCENT';
+    const rawDiscountValue = Number(data.maxDiscountValue ?? data.maxDiscountPercent) || 0;
+    const discountValue = discountType === 'PERCENT' ? Math.max(0, Math.min(100, rawDiscountValue)) : Math.max(0, rawDiscountValue);
     // Spec 8.4.1 — reject a selling/min price at or below cost unless the Owner
     // has explicitly confirmed an override.
     const costPrice = data.costPrice || 0;
@@ -271,7 +277,9 @@ export class InventoryService {
             sellingPrice: data.sellingPrice || 0,
             minPrice: data.minPrice,
             maxPrice: data.maxPrice,
-            maxDiscountPercent: Math.max(0, Math.min(100, Number(data.maxDiscountPercent) || 0)),
+            maxDiscountPercent: discountType === 'PERCENT' ? discountValue : 0,
+            maxDiscountType: discountType,
+            maxDiscountValue: discountValue,
             reorderLevel: data.reorderLevel || 10,
             stockQuantity: baseStock,
             unit: data.unit || baseUnitName,
@@ -359,6 +367,8 @@ export class InventoryService {
     minPrice?: number;
     maxPrice?: number;
     maxDiscountPercent?: number;
+    maxDiscountType?: string;
+    maxDiscountValue?: number;
     reorderLevel?: number;
     stockQuantity?: number;
     unit?: string;
@@ -380,10 +390,33 @@ export class InventoryService {
     isActive?: boolean;
     priceOverride?: boolean;
   }, opts: { isOwner?: boolean; actorRole?: string; actorPermissions?: string[] } = {}) {
-    const canSetDiscount = opts.actorRole === 'BUSINESS_OWNER' || (opts.actorPermissions ?? []).includes('products:discount');
-    if (data.maxDiscountPercent !== undefined && !canSetDiscount) {
+    const perms = opts.actorPermissions ?? [];
+    const isOwner = opts.actorRole === 'BUSINESS_OWNER' || opts.actorRole === undefined;
+    const canEditInfo = isOwner || perms.includes('products:update');
+    const canEditPrice = isOwner || perms.includes('products:price');
+    const priceFields = ['costPrice', 'sellingPrice', 'minPrice', 'maxPrice', 'priceOverride'] as const;
+    const priceEditProvided = priceFields.some((key) => data[key] !== undefined) || data.unitConfigs !== undefined;
+    if (priceEditProvided && !canEditPrice) {
+      throw { status: 403, code: 'FORBIDDEN', message: 'Huna ruhusa ya kubadilisha bei ya bidhaa.' };
+    }
+    const infoProvided = [
+      data.name, data.sku, data.categoryId, data.supplier, data.supplierId, data.brand,
+      data.description, data.taxRate, data.status, data.reorderLevel, data.unit,
+      data.unitConversion, data.baseUnitName, data.baseUnitStock, data.images,
+      data.barcode, data.isActive,
+    ].some((value) => value !== undefined);
+    if (infoProvided && !canEditInfo) {
+      throw { status: 403, code: 'FORBIDDEN', message: 'Huna ruhusa ya kuhariri taarifa za bidhaa.' };
+    }
+
+    const canSetDiscount = isOwner || perms.includes('products:discount');
+    const discountProvided = data.maxDiscountType !== undefined || data.maxDiscountValue !== undefined || data.maxDiscountPercent !== undefined;
+    if (discountProvided && !canSetDiscount) {
       throw { status: 403, code: 'FORBIDDEN', message: 'Only the Owner or a user with the product-discount permission can change a product discount limit.' };
     }
+    const discountType = (data.maxDiscountType || 'PERCENT').toUpperCase() === 'AMOUNT' ? 'AMOUNT' : 'PERCENT';
+    const rawDiscountValue = Number(data.maxDiscountValue ?? data.maxDiscountPercent) || 0;
+    const discountValue = discountType === 'PERCENT' ? Math.max(0, Math.min(100, rawDiscountValue)) : Math.max(0, rawDiscountValue);
     const existing = await prisma.product.findUnique({
       where: { id: productId },
       include: { unitConfigs: true },
@@ -405,7 +438,7 @@ export class InventoryService {
     const {
       priceOverride, unitConfigs, baseUnitStock, baseUnitName,
       name, sku, categoryId, supplier, supplierId, brand, description, taxRate, status,
-      costPrice, sellingPrice, minPrice, maxPrice, maxDiscountPercent, reorderLevel, stockQuantity, unit,
+      costPrice, sellingPrice, minPrice, maxPrice, maxDiscountPercent, maxDiscountType, maxDiscountValue, reorderLevel, stockQuantity, unit,
       unitConversion, images, barcode, isActive,
     } = data;
     // Whitelist editable fields. Unknown/privileged keys (shopId, needsPriceReview,
@@ -414,8 +447,12 @@ export class InventoryService {
       name, sku, categoryId, supplier, supplierId, brand, description, taxRate, status,
       costPrice, sellingPrice, minPrice, maxPrice, reorderLevel, stockQuantity, unit,
       unitConversion, images, barcode, isActive,
-      ...(maxDiscountPercent !== undefined
-        ? { maxDiscountPercent: Math.max(0, Math.min(100, Number(maxDiscountPercent) || 0)) }
+      ...(discountProvided
+        ? {
+            maxDiscountPercent: discountType === 'PERCENT' ? discountValue : 0,
+            maxDiscountType: discountType,
+            maxDiscountValue: discountValue,
+          }
         : {}),
     };
     const nextCost = rest.costPrice ?? existing.costPrice;

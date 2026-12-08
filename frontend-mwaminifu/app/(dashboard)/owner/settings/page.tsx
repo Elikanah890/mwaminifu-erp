@@ -65,7 +65,7 @@ export default function OwnerSettingsPage() {
     setSaving(true);
     try {
       await apiClient.put(`/shops/${activeShopId}`, profileForm);
-      toast(t('update'), 'success');
+      toast(t('savedChanges'), 'success');
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {
@@ -77,7 +77,7 @@ export default function OwnerSettingsPage() {
     setSaving(true);
     try {
       await apiClient.put(`/shops/${activeShopId}/settings`, { receiptHeader: receiptForm.receiptHeader, receiptFooter: receiptForm.receiptFooter });
-      toast(t('update'), 'success');
+      toast(t('savedChanges'), 'success');
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {
@@ -106,7 +106,7 @@ export default function OwnerSettingsPage() {
     setSaving(true);
     try {
       await apiClient.put(`/shops/${activeShopId}/settings`, { language });
-      toast(t('update'), 'success');
+      toast(t('savedChanges'), 'success');
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {

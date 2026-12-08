@@ -61,6 +61,12 @@ export function formatDateTime(iso?: string | null): string {
 const UNIT_SW: Record<string, [singular: string, plural: string]> = {
   piece: ['kipande', 'vipande'],
   pieces: ['kipande', 'vipande'],
+  pc: ['kipande', 'vipande'],
+  pcs: ['kipande', 'vipande'],
+  unit: ['kipande', 'vipande'],
+  units: ['kipande', 'vipande'],
+  item: ['kipande', 'vipande'],
+  items: ['kipande', 'vipande'],
   box: ['boksi', 'maboksi'],
   boxes: ['boksi', 'maboksi'],
   bag: ['mfuko', 'mifuko'],

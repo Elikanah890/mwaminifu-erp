@@ -10,6 +10,7 @@ const MotionLink = motion.create(Link);
 import { useAppConfig } from '@/lib/context/AppConfigContext';
 import {
   LayoutDashboard,
+  Percent,
   UserCog,
   Users,
   Building2,
@@ -134,6 +135,7 @@ const OWNER_NAV: NavGroup[] = [
       { href: '/owner/reports/sales', label: 'sales', icon: <BarChart3 size={18} /> },
       { href: '/owner/reports/inventory', label: 'inventory', icon: <Boxes size={18} /> },
       { href: '/owner/reports/profit', label: 'profit', icon: <TrendingUp size={18} /> },
+      { href: '/owner/reports/discounts', label: 'discountsGiven', icon: <Percent size={18} /> },
       { href: '/owner/reports/valuation', label: 'valuation', icon: <Calculator size={18} /> },
     ],
   },
@@ -172,10 +174,8 @@ const EMPLOYEE_NAV: NavGroup[] = [
       { href: '/employee/reports', label: 'myActivity', icon: <BarChart3 size={18} />, permission: 'reports:sales' },
       { href: '/employee/reports/inventory', label: 'inventory', icon: <Boxes size={18} />, permission: 'reports:inventory' },
       { href: '/employee/reports/credit', label: 'creditReport', icon: <CreditCard size={18} />, permission: 'reports:credit' },
-      { href: '/employee/reports/valuation', label: 'valuation', icon: <Calculator size={18} />, permission: 'reports:valuation' },
     ],
   },
-  { section: 'people', items: [{ href: '/employee/employees', label: 'employees', icon: <UserCog size={18} />, permission: 'employees:view' }] },
   { section: 'profilePortalLabel', items: [{ href: '/employee/profile', label: 'profile', icon: <UserRound size={18} /> }] },
 ];
 

@@ -85,7 +85,7 @@ export default function EmployeeExpensesPage() {
         expenseDate: form.expenseDate,
         paymentMethod: form.paymentMethod,
       });
-      toast(t('create'), 'success');
+      toast(t('createdSuccessfully'), 'success');
       setAddOpen(false);
       setForm({ category: categories[0]?.value ?? 'Rent', amount: '', description: '', expenseDate: new Date().toISOString().slice(0, 10), paymentMethod: 'cash' });
       load();
@@ -115,7 +115,7 @@ export default function EmployeeExpensesPage() {
     setDeleting(true);
     try {
       await apiClient.del(`/expenses/${deleteTarget.id}`, { reason: deleteReason.trim() });
-      toast(t('delete'), 'success');
+      toast(t('deletedSuccessfully'), 'success');
       setDeleteTarget(null);
       setDeleteReason('');
       load();

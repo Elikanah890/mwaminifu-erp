@@ -73,7 +73,7 @@ export default function EmployeePurchasesPage() {
         discount: Number(form.discount) || 0,
         status: 'ORDERED',
       });
-      toast(t('addPurchase'), 'success');
+      toast(t('purchaseRecorded'), 'success');
       setCreateOpen(false);
       setForm({ supplierId: '', invoiceNo: '', productId: '', quantity: '1', unitCost: '', tax: '', discount: '' });
       load();
@@ -88,7 +88,7 @@ export default function EmployeePurchasesPage() {
     if (!canCreate) return;
     try {
       await apiClient.post(`/purchases/${purchase.id}/receive`, { receivedAll: true });
-      toast(t('receiveStock'), 'success');
+      toast(t('stockReceived'), 'success');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -99,7 +99,7 @@ export default function EmployeePurchasesPage() {
     if (!canApprove || !window.confirm(`${t('cancel')}?`)) return;
     try {
       await apiClient.put(`/purchases/${purchase.id}/cancel`);
-      toast(t('cancel'), 'success');
+      toast(t('cancelledSuccessfully'), 'success');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -112,7 +112,7 @@ export default function EmployeePurchasesPage() {
     setSubmitting(true);
     try {
       await apiClient.post(`/purchases/${payTarget.id}/pay`, { amount: Number(payForm.amount), method: payForm.method });
-      toast(t('recordPayment'), 'success');
+      toast(t('paymentRecorded'), 'success');
       setPayTarget(null);
       load();
     } catch (err) {

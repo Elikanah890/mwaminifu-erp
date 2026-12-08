@@ -5,7 +5,7 @@ import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { Customer } from '@/lib/types';
-import { formatCurrency, formatCreditLimit, formatDate, errorMessage } from '@/lib/format';
+import { formatCurrency, formatCreditLimit, formatDate, formatDateTime, errorMessage } from '@/lib/format';
 import { saleProductNames, saleItemCount } from '@/lib/sale-summary';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonTable, SkeletonCard, EmptyState } from '@/components/Spinner';
@@ -19,13 +19,14 @@ import PaymentReceiptModal, { PaymentReceiptData } from '@/components/PaymentRec
 import { Plus, HandCoins, FileText, Search, Pencil, Trash2, Download, User } from 'lucide-react';
 import Link from 'next/link';
 
-type CreditPayment = { id: string; amount: number; paymentDate: string; method: string; notes?: string | null };
+type CreditPayment = { id: string; amount: number; paymentDate: string; method: string; notes?: string | null; receiptNumber?: string | null; reference?: string | null };
 
 const PAYMENT_METHODS = ['cash', 'mpesa', 'tigo', 'airtel', 'halopesa', 'mixx', 'card', 'bank'];
 const todayInput = () => {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
+const nowTime = () => new Date().toTimeString().slice(0, 5);
 
 export default function OwnerCustomersPage() {
   const { activeShopId, loading: shopLoading } = useShop();
@@ -44,6 +45,7 @@ export default function OwnerCustomersPage() {
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('cash');
   const [payDate, setPayDate] = useState(todayInput());
+  const [payTime, setPayTime] = useState(nowTime());
   const [payReference, setPayReference] = useState('');
   const [payReceipt, setPayReceipt] = useState<PaymentReceiptData | null>(null);
   const [statement, setStatement] = useState<{ payments: CreditPayment[]; sales: Array<{ id: string; receiptNumber?: string | null; grandTotal: number; saleDate: string; items?: Array<{ quantity?: number | null; product?: { name?: string | null } | null }> }> } | null>(null);
@@ -83,10 +85,10 @@ export default function OwnerCustomersPage() {
       const body = { name: form.name, phone: form.phone || undefined, email: form.email || undefined, address: form.address || undefined, notes: form.notes || undefined, creditLimit: Number(form.creditLimit) || 0 };
       if (editing) {
         await apiClient.put(`/customers/${editing.id}`, body);
-        toast(t('update'), 'success');
+        toast(t('savedChanges'), 'success');
       } else {
         await apiClient.post(`/shops/${activeShopId}/customers`, body);
-        toast(t('addCustomer'), 'success');
+        toast(t('customerAddedSuccess'), 'success');
       }
       setAddOpen(false);
       load();
@@ -105,7 +107,7 @@ export default function OwnerCustomersPage() {
     if (!window.confirm(`${t('archive')} ${c.name}?`)) return;
     try {
       await apiClient.del(`/customers/${c.id}`);
-      toast(t('archive'), 'success');
+      toast(t('archivedSuccessfully'), 'success');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -118,14 +120,14 @@ export default function OwnerCustomersPage() {
     setSubmitting(true);
     try {
       const amount = Number(payAmount);
-      const paidAt = payDate ? new Date(`${payDate}T12:00:00`).toISOString() : undefined;
+      const paidAt = payDate ? new Date(`${payDate}T${payTime || '00:00'}:00`).toISOString() : undefined;
       const res = await apiClient.post<Record<string, unknown>>(`/customers/${payTarget.id}/credit-payment`, {
         amount,
         method: payMethod,
         paymentDate: paidAt,
         reference: payReference.trim() || undefined,
       });
-      toast(t('recordPayment'), 'success');
+      toast(t('paymentRecorded'), 'success');
       setPayReceipt({
         receiptNumber: (res.data?.receiptNumber as string | undefined) ?? null,
         customerName: payTarget.name,
@@ -163,7 +165,7 @@ export default function OwnerCustomersPage() {
   const shareStatement = () => {
     if (!statementTarget) return;
     const payments = statement?.payments ?? [];
-    const lines = payments.map((p) => `${formatDate(p.paymentDate)} — ${formatCurrency(p.amount)}`).join('\n');
+    const lines = payments.map((p) => `${formatDateTime(p.paymentDate)} — ${formatCurrency(p.amount)}${p.receiptNumber || p.reference ? ` (${p.receiptNumber || p.reference})` : ''}`).join('\n');
     const text = `*${t('statement')}: ${statementTarget.name}*\n${t('outstandingCredit')}: ${formatCurrency(statementTarget.outstandingBalance)}\n\n${lines || t('noData')}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
@@ -226,7 +228,7 @@ export default function OwnerCustomersPage() {
                       <Link href={`/owner/customers/${c.id}`} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><User size={14} /> {t('viewProfile')}</Link>
                       <button onClick={() => openStatement(c)} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><FileText size={14} /></button>
                       {c.outstandingBalance > 0 && (
-                        <button onClick={() => { setPayTarget(c); setPayAmount(''); setPayMethod('cash'); setPayDate(todayInput()); setPayReference(''); }} className="inline-flex items-center gap-1 text-xs font-medium text-secondary hover:underline"><HandCoins size={14} /></button>
+                        <button onClick={() => { setPayTarget(c); setPayAmount(''); setPayMethod('cash'); setPayDate(todayInput()); setPayTime(nowTime()); setPayReference(''); }} className="inline-flex items-center gap-1 text-xs font-medium text-secondary hover:underline"><HandCoins size={14} /></button>
                       )}
                       <button onClick={() => openEdit(c)} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"><Pencil size={14} /></button>
                       <button onClick={() => remove(c)} className="inline-flex items-center gap-1 text-xs font-medium text-danger hover:underline"><Trash2 size={14} /></button>
@@ -284,9 +286,15 @@ export default function OwnerCustomersPage() {
               {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{paymentMethodLabel(t, m)}</option>)}
             </select>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('paymentDate')}</label>
-            <input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="input-field" />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-1">{t('paymentDate')}</label>
+              <input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} className="input-field" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-1">{t('time')}</label>
+              <input type="time" value={payTime} onChange={(e) => setPayTime(e.target.value)} className="input-field" />
+            </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-foreground mb-1">{t('paymentReference')}</label>
@@ -331,8 +339,11 @@ export default function OwnerCustomersPage() {
                 ) : (
                   <ul className="divide-y divide-border mb-4 max-h-56 overflow-y-auto">
                     {statement.payments.map((p) => (
-                      <li key={p.id} className="py-2 flex justify-between text-sm">
-                        <span className="text-muted-foreground">{formatDate(p.paymentDate)}</span>
+                      <li key={p.id} className="py-2 flex justify-between gap-3 text-sm">
+                        <span className="text-muted-foreground">
+                          {formatDateTime(p.paymentDate)}
+                          {(p.receiptNumber || p.reference) && <span className="block text-xs text-subtle-foreground">{p.receiptNumber || p.reference}</span>}
+                        </span>
                         <span className="font-medium text-secondary">{formatCurrency(p.amount)}</span>
                       </li>
                     ))}

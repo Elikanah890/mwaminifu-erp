@@ -12,10 +12,25 @@ export const DEFAULT_EXPENSE_CATEGORIES = [
   { nameEn: 'Wages', nameSw: 'Mishahara' },
   { nameEn: 'Transport', nameSw: 'Usafirishaji' },
   { nameEn: 'Utilities', nameSw: 'Huduma (maji, umeme)' },
-  { nameEn: 'Restocking', nameSw: 'Ununuzi wa bidhaa' },
   { nameEn: 'Food', nameSw: 'Chakula' },
   { nameEn: 'Other', nameSw: 'Nyingine' },
 ] as const;
+
+/**
+ * Removed categories: product purchases must be recorded under Purchases
+ * ("Bidhaa Zilizonunuliwa") so a single purchase is never counted twice.
+ */
+const REMOVED_CATEGORY_NAMES = new Set(['restocking', 'ununuzi wa bidhaa']);
+
+function assertNotRemovedCategory(category: string) {
+  if (REMOVED_CATEGORY_NAMES.has(normalizeCategoryName(category).toLowerCase())) {
+    throw {
+      status: 422,
+      code: 'EXPENSE_CATEGORY_REMOVED',
+      message: 'Kategoria ya "Ununuzi wa bidhaa" imeondolewa. Rekodi ununuzi kwenye "Bidhaa Zilizonunuliwa".',
+    };
+  }
+}
 
 export type ExpenseCategoryView = {
   id: string;
@@ -71,6 +86,8 @@ export class ExpenseService {
     if (!nameEn || !nameSw) {
       throw { status: 422, code: 'VALIDATION_ERROR', message: 'English and Swahili names are required' };
     }
+    assertNotRemovedCategory(nameEn);
+    assertNotRemovedCategory(nameSw);
 
     const lowered = nameEn.toLowerCase();
     if (DEFAULT_EXPENSE_CATEGORIES.some((category) => category.nameEn.toLowerCase() === lowered)) {
@@ -173,6 +190,8 @@ export class ExpenseService {
     expenseDate?: string;
     paymentMethod?: string;
   }) {
+    assertNotRemovedCategory(data.category);
+
     if (data.clientId) {
       const existing = await prisma.expense.findFirst({ where: { shopId, clientId: data.clientId } });
       if (existing) return existing;
@@ -217,6 +236,7 @@ export class ExpenseService {
     if (!expense) {
       throw { status: 404, code: 'NOT_FOUND', message: 'Expense not found' };
     }
+    if (data.category !== undefined) assertNotRemovedCategory(data.category);
     if (expense.approvalStatus === 'APPROVED') {
       throw { status: 422, code: 'BUSINESS_RULE_VIOLATION', message: 'Approved expenses cannot be edited. Reverse the expense instead.' };
     }

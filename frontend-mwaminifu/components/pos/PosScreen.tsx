@@ -48,6 +48,8 @@ type Payment = { method: string; amount: number };
 type ReceiptItem = {
   quantity: number;
   unitPrice?: number;
+  originalUnitPrice?: number | null;
+  discount?: number;
   total: number;
   unitName?: string | null;
   unit?: string | null;
@@ -62,6 +64,7 @@ type ReceiptData = Record<string, unknown> & {
   discount?: number;
   grandTotal?: number;
   customerName?: string;
+  user?: { name?: string | null } | null;
   items?: ReceiptItem[];
   paymentDetails?: Array<{ method: string; amount: number }>;
 };
@@ -94,9 +97,14 @@ function ReceiptView({ shopName, receipt }: { shopName: string; receipt: Receipt
               <td className="py-1 pr-2 align-top">
                 <span className="font-medium">{i.product?.name ?? '—'}</span>
                 <span className="block text-xs text-subtle-foreground">
-                  {i.unitName ?? i.unit ?? ''}
+                  {formatUnitName(i.unitName ?? i.unit ?? '', i.quantity)}
                   {(i.baseUnitsPerConfig ?? 1) > 1 ? ` (${i.baseUnitsPerConfig}×)` : ''} × {i.quantity}
                 </span>
+                {(i.originalUnitPrice ?? i.unitPrice ?? 0) > (i.unitPrice ?? 0) + 0.005 && (
+                  <span className="block text-[11px] text-danger">
+                    {formatCurrency(i.originalUnitPrice ?? 0)} − {t('discount')} {formatCurrency((i.originalUnitPrice ?? 0) - (i.unitPrice ?? 0))} = {formatCurrency(i.unitPrice ?? 0)}
+                  </span>
+                )}
               </td>
               <td className="whitespace-nowrap py-1 text-right align-top">{formatCurrency(i.total)}</td>
             </tr>
@@ -137,7 +145,10 @@ function ReceiptView({ shopName, receipt }: { shopName: string; receipt: Receipt
         </>
       )}
 
-      <p className="mt-4 text-center text-xs text-subtle-foreground">{t('thankYouBusiness')}</p>
+      {receipt.user?.name && (
+        <p className="mt-3 text-center text-xs text-foreground">{t('servedBy')}: {receipt.user.name}</p>
+      )}
+      <p className="mt-2 text-center text-xs text-subtle-foreground">{t('thankYouBusiness')}</p>
     </div>
   );
 }
@@ -170,6 +181,14 @@ export default function PosScreen({ shopId }: { shopId: string }) {
   const [newCustomer, setNewCustomer] = useState({ name: '', phone: '', email: '', address: '', creditLimit: '' });
   const [savingCustomer, setSavingCustomer] = useState(false);
   const [quickView, setQuickView] = useState<Record<string, unknown> | null>(null);
+  const [creditLimitOpen, setCreditLimitOpen] = useState(false);
+  const [creditLimitDraft, setCreditLimitDraft] = useState('');
+  const [creditLimitContext, setCreditLimitContext] = useState<{ customerId: string; name: string; debt: number; creditAmount: number } | null>(null);
+  const [savingLimit, setSavingLimit] = useState(false);
+  const creditLimitOverrideRef = useRef<{ customerId: string; limit: number } | null>(null);
+  const [belowCostOpen, setBelowCostOpen] = useState(false);
+  const [belowCostLoss, setBelowCostLoss] = useState(0);
+  const allowBelowCostRef = useRef(false);
   const [pickerProduct, setPickerProduct] = useState<Product | null>(null);
   const [pickerUnitId, setPickerUnitId] = useState<string>('');
 
@@ -210,13 +229,20 @@ export default function PosScreen({ shopId }: { shopId: string }) {
   }, [shopId, search, productsReload, t]);
 
   const maxDiscountAllowed = useMemo(
-    () => Math.round(cart.reduce((sum, i) => sum + i.quantity * i.unitPrice * ((i.product.maxDiscountPercent || 0) / 100), 0) * 100) / 100,
+    () =>
+      Math.round(
+        cart.reduce((sum, i) => {
+          const type = (i.product.maxDiscountType || 'PERCENT').toUpperCase();
+          const value = i.product.maxDiscountValue ?? i.product.maxDiscountPercent ?? 0;
+          const lineCap =
+            type === 'AMOUNT'
+              ? value * i.quantity
+              : i.unitPrice * i.quantity * (value / 100);
+          return sum + lineCap;
+        }, 0) * 100
+      ) / 100,
     [cart]
   );
-
-  useEffect(() => {
-    setDiscount((prev) => Math.min(prev, maxDiscountAllowed));
-  }, [maxDiscountAllowed]);
 
   const totals = useMemo(() => {
     const subtotal = cart.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
@@ -456,17 +482,24 @@ export default function PosScreen({ shopId }: { shopId: string }) {
         .filter((p) => p.method === 'credit')
         .reduce((sum, p) => sum + p.amount, 0);
       const customer = customers.find((c) => c.id === customerId);
-      const limit = customer?.creditLimit ?? 0;
+      const appliedLimit =
+        creditLimitOverrideRef.current?.customerId === customerId
+          ? creditLimitOverrideRef.current.limit
+          : null;
+      creditLimitOverrideRef.current = null;
+      const limit = appliedLimit ?? customer?.creditLimit ?? 0;
       const debt = customer?.outstandingBalance ?? 0;
       if (customer && limit <= 0) {
-        // No limit configured: only the Owner may approve this credit sale.
-        const warning = t('creditLimitNotSetWarning');
+        // Nobody may sell on credit without a configured limit. The Owner
+        // gets an in-app prompt to set one and then the sale continues.
         if (!isOwner) {
-          toast(warning, 'error');
+          toast(t('creditNoLimitEmployee'), 'error');
           return;
         }
-        if (!window.confirm(`${warning}\n\n${t('overrideCreditConfirm')}`)) return;
-        overrideCreditLimit = true;
+        setCreditLimitContext({ customerId, name: customer.name, debt, creditAmount });
+        setCreditLimitDraft(String(Math.ceil(debt + creditAmount)));
+        setCreditLimitOpen(true);
+        return;
       } else if (customer && debt + creditAmount > limit + 0.005) {
         const warning = t('creditLimitWarning')
           .replace('{limit}', formatCurrency(limit))
@@ -480,24 +513,30 @@ export default function PosScreen({ shopId }: { shopId: string }) {
       }
     }
 
+    let allowDiscountOverride = false;
     if (discount > maxDiscountAllowed + 0.005) {
-      toast(t('discountExceedsProductLimit'), 'error');
-      return;
-    }
-
-    let allowBelowCostOverride = false;
-    const belowCostItem = cart.find(isBelowCostLine);
-    if (belowCostItem) {
-      const warning = t('belowCostWarning')
-        .replace('{product}', belowCostItem.product.name)
-        .replace('{cost}', formatCurrency(unitCostOf(belowCostItem)))
-        .replace('{price}', formatCurrency(belowCostItem.unitPrice));
       if (!isOwner) {
-        toast(warning, 'error');
+        toast(t('discountMaxForSale').replace('{max}', formatCurrency(maxDiscountAllowed)), 'error');
         return;
       }
-      if (!window.confirm(`${warning}\n\n${t('belowCostConfirm')}`)) return;
-      allowBelowCostOverride = true;
+      allowDiscountOverride = true;
+    }
+
+    let allowBelowCostOverride = allowBelowCostRef.current;
+    allowBelowCostRef.current = false;
+    const belowCostItems = cart.filter(isBelowCostLine);
+    if (belowCostItems.length > 0 && !allowBelowCostOverride) {
+      if (!isOwner) {
+        toast(t('cannotSellBelowCost'), 'error');
+        return;
+      }
+      const loss = belowCostItems.reduce(
+        (sum, item) => sum + (unitCostOf(item) - item.unitPrice) * item.quantity,
+        0
+      );
+      setBelowCostLoss(Math.round(loss * 100) / 100);
+      setBelowCostOpen(true);
+      return;
     }
 
     setSubmitting(true);
@@ -517,6 +556,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
         payments: effectivePayments,
         ...(overrideCreditLimit ? { overrideCreditLimit: true } : {}),
         ...(allowBelowCostOverride ? { allowBelowCostOverride: true } : {}),
+        ...(allowDiscountOverride ? { allowDiscountOverride: true } : {}),
       });
       const receiptData = (res.data ?? null) as Record<string, unknown> | null;
       const receiptItems = Array.isArray(receiptData?.items)
@@ -552,14 +592,38 @@ export default function PosScreen({ shopId }: { shopId: string }) {
     }
   };
 
+  const saveCreditLimitAndContinue = async () => {
+    if (!creditLimitContext) return;
+    const value = Number(creditLimitDraft);
+    const minimum = Math.ceil(creditLimitContext.debt + creditLimitContext.creditAmount);
+    if (!value || value < minimum) {
+      toast(t('creditLimitMustCover').replace('{min}', formatCurrency(minimum)), 'error');
+      return;
+    }
+    setSavingLimit(true);
+    try {
+      await apiClient.put(`/customers/${creditLimitContext.customerId}`, { creditLimit: value });
+      setCustomers((prev) => prev.map((c) => (c.id === creditLimitContext.customerId ? { ...c, creditLimit: value } : c)));
+      creditLimitOverrideRef.current = { customerId: creditLimitContext.customerId, limit: value };
+      toast(t('creditLimitSetSuccess'), 'success');
+      setCreditLimitOpen(false);
+      setCreditLimitContext(null);
+      await completeSale();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setSavingLimit(false);
+    }
+  };
+
   const shareWhatsApp = () => {
     if (!receipt) return;
     const number = (receipt.receiptNumber as string) || '-';
     const total = Number(receipt.grandTotal) || 0;
     const items = (receipt.items as Array<{ quantity: number; unitPrice: number; total: number; unitName?: string | null; unit?: string | null; baseUnitsPerConfig?: number; product?: { name: string } }>) || [];
-    const lines = items.map((i) => `${i.product?.name ?? t('item')} (${i.unitName ?? i.unit ?? ''}${(i.baseUnitsPerConfig ?? 1) > 1 ? ` ${i.baseUnitsPerConfig}×` : ''}) x ${i.quantity} = ${formatCurrency(i.total)}`);
+    const lines = items.map((i) => `${i.product?.name ?? t('item')} (${formatUnitName(i.unitName ?? i.unit ?? '', i.quantity)}${(i.baseUnitsPerConfig ?? 1) > 1 ? ` ${i.baseUnitsPerConfig}×` : ''}) x ${i.quantity} = ${formatCurrency(i.total)}`);
     const shopName = (receipt.shop as { name?: string } | undefined)?.name ?? 'Mwaminifu';
-    const text = `*${shopName}*\n${lines.join('\n')}\n\n*${t('total')}: ${formatCurrency(total)}*\n\n${t('receiptNo')} ${number}\n${t('thankYou')}`;
+    const text = `*${shopName}*\n${lines.join('\n')}\n\n*${t('total')}: ${formatCurrency(total)}*\n\n${t('receiptNo')} ${number}\n${receipt.user?.name ? `${t('servedBy')}: ${receipt.user.name}\n` : ''}${t('thankYou')}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -568,7 +632,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
     const number = (receipt.receiptNumber as string) || '-';
     const total = Number(receipt.grandTotal) || 0;
     const items = (receipt.items as Array<{ quantity: number; unitPrice: number; total: number; unitName?: string | null; unit?: string | null; baseUnitsPerConfig?: number; product?: { name: string } }>) || [];
-    const lines = items.map((i) => `${i.product?.name ?? t('item')} (${i.unitName ?? i.unit ?? ''}${(i.baseUnitsPerConfig ?? 1) > 1 ? ` ${i.baseUnitsPerConfig}×` : ''}) x ${i.quantity} = ${formatCurrency(i.total)}`);
+    const lines = items.map((i) => `${i.product?.name ?? t('item')} (${formatUnitName(i.unitName ?? i.unit ?? '', i.quantity)}${(i.baseUnitsPerConfig ?? 1) > 1 ? ` ${i.baseUnitsPerConfig}×` : ''}) x ${i.quantity} = ${formatCurrency(i.total)}`);
     const subject = lines.length > 0 ? `${lines[0].split(' (')[0]} — ${formatCurrency(total)}` : `${t('receipt')} ${number}`;
     window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${lines.join('\n')}\n\n${t('total')}: ${formatCurrency(total)}\n${t('receiptNo')} ${number}\n${t('thankYou')}`)}`;
   };
@@ -732,7 +796,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
                         ))}
                       </select>
                     )}
-                    {!can('products:update') ? (
+                    {!(isOwner || can('sales:price_override')) ? (
                       <span className="text-sm text-muted-foreground">{formatCurrency(item.unitPrice)}</span>
                     ) : editingPriceId === key ? (
                       <div className="flex items-center gap-2 flex-1">
@@ -823,7 +887,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
                 min={0}
                 max={maxDiscountAllowed}
                 value={discount}
-                onChange={(e) => setDiscount(Math.min(Number(e.target.value) || 0, maxDiscountAllowed))}
+                onChange={(e) => setDiscount(Number(e.target.value) || 0)}
                 className="max-w-[120px] px-2 py-1.5 border border-border-strong rounded-md text-sm text-right"
               />
               <p className="mt-1 text-[11px] text-subtle-foreground">{t('maxDiscountForSale')}: {formatCurrency(maxDiscountAllowed)}</p>
@@ -939,6 +1003,47 @@ export default function PosScreen({ shopId }: { shopId: string }) {
             <div className="flex gap-3">
               <button onClick={confirmPicker} className="btn-navy flex-1">{t('addToCart')}</button>
               <button onClick={() => setPickerProduct(null)} className="btn-outline flex-1">{t('cancel')}</button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={belowCostOpen} title={t('belowCostLossTitle')} onClose={() => setBelowCostOpen(false)}>
+        <div className="space-y-4">
+          <p className="text-sm text-foreground">{t('belowCostLossMessage').replace('{loss}', formatCurrency(belowCostLoss))}</p>
+          <div className="flex gap-3">
+            <button onClick={() => setBelowCostOpen(false)} className="btn-outline flex-1">{t('cancel')}</button>
+            <button
+              onClick={() => {
+                allowBelowCostRef.current = true;
+                setBelowCostOpen(false);
+                void completeSale();
+              }}
+              className="btn-navy flex-1"
+            >
+              {t('continueAnyway')}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={creditLimitOpen} title={t('setCreditLimitTitle')} onClose={() => setCreditLimitOpen(false)}>
+        {creditLimitContext && (
+          <div className="space-y-4">
+            <p className="text-sm text-foreground">{t('creditNoLimitOwnerBody')}</p>
+            <div className="rounded-lg bg-muted p-3 text-sm">
+              <div className="flex justify-between py-1"><span className="text-muted-foreground">{t('customer')}</span><span className="font-semibold">{creditLimitContext.name}</span></div>
+              <div className="flex justify-between py-1"><span className="text-muted-foreground">{t('outstandingCredit')}</span><span>{formatCurrency(creditLimitContext.debt)}</span></div>
+              <div className="flex justify-between py-1"><span className="text-muted-foreground">{t('credit')} ({t('thisSale')})</span><span>{formatCurrency(creditLimitContext.creditAmount)}</span></div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-1">{t('creditLimit')}</label>
+              <input type="number" min={Math.ceil(creditLimitContext.debt + creditLimitContext.creditAmount)} value={creditLimitDraft} onChange={(e) => setCreditLimitDraft(e.target.value)} className="input-field" />
+              <p className="mt-1 text-[11px] text-subtle-foreground">{t('creditLimitMustCover').replace('{min}', formatCurrency(Math.ceil(creditLimitContext.debt + creditLimitContext.creditAmount)))}</p>
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => setCreditLimitOpen(false)} className="btn-outline flex-1">{t('cancel')}</button>
+              <button onClick={saveCreditLimitAndContinue} disabled={savingLimit} className="btn-navy flex-1">{savingLimit ? t('loading') : t('setLimitNow')}</button>
             </div>
           </div>
         )}

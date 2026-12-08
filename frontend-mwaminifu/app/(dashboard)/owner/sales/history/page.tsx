@@ -26,7 +26,7 @@ type Receipt = {
   taxAmount: number;
   grandTotal: number;
   paymentDetails: Array<{ method: string; amount: number }>;
-  items: Array<{ id: string; quantity: number; unitPrice: number; total: number; unit?: string | null; product: { name: string } }>;
+  items: Array<{ id: string; quantity: number; unitPrice: number; originalUnitPrice?: number | null; discount?: number; total: number; unit?: string | null; product: { name: string } }>;
   shop?: { name: string; address?: string | null; receiptHeader?: string | null; receiptFooter?: string | null };
   user?: { name: string };
 };
@@ -84,7 +84,7 @@ export default function SalesHistoryPage() {
       `${t('date')}: ${formatDateTime(r.saleDate)}`,
       `${t('cashier')}: ${r.user?.name ?? ''}`,
       '--------------------------------',
-      ...r.items.map((i) => `${i.product.name} x${i.quantity} @${formatCurrency(i.unitPrice)} = ${formatCurrency(i.total)}`),
+      ...r.items.map((i) => `${i.product.name} x${i.quantity} @${formatCurrency(i.unitPrice)}${(i.originalUnitPrice ?? i.unitPrice) > i.unitPrice + 0.005 ? ` (${formatCurrency(i.originalUnitPrice ?? 0)} - ${formatCurrency((i.originalUnitPrice ?? 0) - i.unitPrice)})` : ''} = ${formatCurrency(i.total)}`),
       '--------------------------------',
       `${t('total')}: ${formatCurrency(r.totalAmount)}`,
       `${t('discount')}: ${formatCurrency(r.discount)}`,
@@ -132,7 +132,7 @@ export default function SalesHistoryPage() {
     setSubmitting(true);
     try {
       await apiClient.put(`/sales/${voidTarget.id}/void`, { reason });
-      toast(t('voidSale'), 'success');
+      toast(t('saleVoided'), 'success');
       setVoidTarget(null);
       setReason('');
       reload();
@@ -148,7 +148,7 @@ export default function SalesHistoryPage() {
     setSubmitting(true);
     try {
       await apiClient.put(`/sales/${refundTarget.id}/refund`, { reason });
-      toast(t('returns'), 'success');
+      toast(t('refundRecorded'), 'success');
       setRefundTarget(null);
       setReason('');
       reload();
@@ -190,8 +190,10 @@ export default function SalesHistoryPage() {
                 <th className="px-4 py-3">{t('products')}</th>
                 <th className="px-4 py-3">{t('date')}</th>
                 <th className="px-4 py-3">{t('customer')}</th>
+                <th className="px-4 py-3">{t('servedBy')}</th>
                 <th className="px-4 py-3 text-right">{t('units')}</th>
                 <th className="px-4 py-3">{t('paymentMethod')}</th>
+                <th className="px-4 py-3 text-right">{t('discount')}</th>
                 <th className="px-4 py-3 text-right">{t('total')}</th>
                 <th className="px-4 py-3">{t('status')}</th>
                 <th className="px-4 py-3 text-right">{t('actions')}</th>
@@ -206,8 +208,10 @@ export default function SalesHistoryPage() {
                   </td>
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{formatDateTime(s.saleDate)}</td>
                   <td className="px-4 py-3 text-muted-foreground">{s.customer?.name ?? t('walkInCustomer')}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{s.user?.name ?? '-'}</td>
                   <td className="px-4 py-3 text-right font-medium text-foreground">{saleItemCount(s)}</td>
                   <td className="px-4 py-3 text-muted-foreground capitalize">{s.paymentMethod ? paymentMethodLabel(t, s.paymentMethod) : '-'}</td>
+                  <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(s.discount)}</td>
                   <td className="px-4 py-3 text-right font-semibold">{formatCurrency(s.grandTotal)}</td>
                   <td className="px-4 py-3"><Pill tone={statusTone[s.status] ?? 'gray'}>{statusLabel(t, s.status)}</Pill></td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -240,11 +244,19 @@ export default function SalesHistoryPage() {
               <p className="font-bold text-primary">{receipt.shop?.name ?? ''}</p>
               {receipt.shop?.address && <p className="text-xs text-muted-foreground">{receipt.shop.address}</p>}
               <p className="text-xs text-subtle-foreground mt-1">{receipt.receiptNumber} · {formatDateTime(receipt.saleDate)}</p>
+              {receipt.user?.name && <p className="text-xs text-foreground mt-1">{t('servedBy')}: {receipt.user.name}</p>}
             </div>
             <div className="border-t border-border py-2 space-y-1">
               {receipt.items.map((i) => (
-                <div key={i.id} className="flex justify-between text-sm">
-                  <span className="text-foreground">{i.product.name} × {i.quantity}</span>
+                <div key={i.id} className="flex justify-between gap-3 text-sm">
+                  <span className="text-foreground">
+                    {i.product.name} × {i.quantity}
+                    {(i.originalUnitPrice ?? i.unitPrice) > i.unitPrice + 0.005 && (
+                      <span className="block text-[11px] text-danger">
+                        {formatCurrency(i.originalUnitPrice ?? 0)} − {t('discount')} {formatCurrency((i.originalUnitPrice ?? 0) - i.unitPrice)} = {formatCurrency(i.unitPrice)}
+                      </span>
+                    )}
+                  </span>
                   <span className="text-muted-foreground">{formatCurrency(i.total)}</span>
                 </div>
               ))}

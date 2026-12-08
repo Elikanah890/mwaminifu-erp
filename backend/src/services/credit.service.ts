@@ -103,7 +103,7 @@ export class CreditService {
       action: 'CREDIT_WRITE_OFF',
       entity: 'Customer',
       entityId: customerId,
-      newValue: { amount: data.amount, reason: data.reason },
+      newValue: { amount: data.amount, reason: data.reason, customerName: customer.name },
     });
 
     return updated;

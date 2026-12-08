@@ -60,10 +60,10 @@ export default function SuppliersPage() {
       const body = { name: form.name, phone: form.phone || undefined, email: form.email || undefined, address: form.address || undefined, notes: form.notes || undefined };
       if (editing) {
         await apiClient.put(`/suppliers/${editing.id}`, body);
-        toast(t('update'), 'success');
+        toast(t('savedChanges'), 'success');
       } else {
         await apiClient.post(`/shops/${activeShopId}/suppliers`, body);
-        toast(t('addSupplier'), 'success');
+        toast(t('supplierAddedSuccess'), 'success');
       }
       setModalOpen(false);
       load();
@@ -78,7 +78,7 @@ export default function SuppliersPage() {
     if (!window.confirm(`${t('archive')} ${s.name}?`)) return;
     try {
       await apiClient.del(`/suppliers/${s.id}`);
-      toast(t('archive'), 'success');
+      toast(t('archivedSuccessfully'), 'success');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');

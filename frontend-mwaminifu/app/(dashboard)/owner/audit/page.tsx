@@ -7,6 +7,7 @@ import { useI18n } from '@/lib/context/I18nContext';
 import { AuditLogEntry } from '@/lib/types';
 import { formatDateTime, errorMessage } from '@/lib/format';
 import { auditActionLabel } from '@/lib/i18n/labels';
+import { activitySentence } from '@/lib/i18n/activity';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonTable, EmptyState } from '@/components/Spinner';
 import { Reveal } from '@/components/motion';
@@ -32,7 +33,7 @@ const actionTone = (action: string): 'red' | 'amber' | 'green' | 'navy' | 'gray'
 
 export default function AuditLogPage() {
   const { activeShopId, loading: shopLoading } = useShop();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,7 +97,7 @@ export default function AuditLogPage() {
     setSubmitting(true);
     try {
       await apiClient.put(`/shops/${activeShopId}/audit-logs/${deleteTarget.id}`, { reason });
-      toast(t('archive'), 'success');
+      toast(t('archivedSuccessfully'), 'success');
       setDeleteTarget(null);
       setReason('');
       load();
@@ -112,7 +113,7 @@ export default function AuditLogPage() {
     setSubmitting(true);
     try {
       await apiClient.post(`/shops/${activeShopId}/audit-logs/bulk-delete`, { ids: Array.from(selected), reason });
-      toast(t('archive'), 'success');
+      toast(t('archivedSuccessfully'), 'success');
       setBulkOpen(false);
       setSelected(new Set());
       setReason('');
@@ -177,7 +178,7 @@ export default function AuditLogPage() {
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{formatDateTime(l.createdAt)}</td>
                   <td className="px-4 py-3"><Pill tone={actionTone(l.action)}>{auditActionLabel(t, l.action)}</Pill></td>
                   <td className="px-4 py-3 text-muted-foreground">{l.entity ?? '-'}</td>
-                  <td className="px-4 py-3 text-muted-foreground max-w-[320px] truncate">{JSON.stringify(l.newValue ?? l.oldValue ?? {})}</td>
+                  <td className="px-4 py-3 text-muted-foreground max-w-[420px]">{activitySentence(l, t, locale)}</td>
                   <td className="px-4 py-3 text-muted-foreground">{l.user?.name ?? '-'}</td>
                   <td className="px-4 py-3 text-muted-foreground max-w-[180px] truncate">{l.ipAddress ?? l.userAgent ?? '-'}</td>
                   <td className="px-4 py-3 text-right">

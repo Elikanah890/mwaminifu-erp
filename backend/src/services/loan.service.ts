@@ -160,7 +160,7 @@ export class LoanService {
       action: 'LOAN_REPAYMENT',
       entity: 'Loan',
       entityId: loanId,
-      newValue: { amount: data.amount, method: data.method || 'cash' },
+      newValue: { amount: data.amount, method: data.method || 'cash', lender: loan.lender },
     });
 
     return repayment;

@@ -136,6 +136,18 @@ export class CustomerService {
       _count: true,
     });
 
+    const paymentRefs = await prisma.creditPayment.findMany({
+      where: { customerId },
+      select: { id: true, receiptNumber: true, reference: true },
+    });
+    const paymentRefMap = new Map(paymentRefs.map((p) => [p.id, p]));
+    const ledger = customer.creditLedger.map((entry) => {
+      const payment = entry.referenceType === 'PAYMENT' && entry.referenceId ? paymentRefMap.get(entry.referenceId) : undefined;
+      return payment
+        ? { ...entry, receiptNumber: payment.receiptNumber, reference: payment.reference }
+        : entry;
+    });
+
     return {
       ...customer,
       financialSummary: {
@@ -148,7 +160,7 @@ export class CustomerService {
       },
       recentSales: customer.sales,
       recentPayments: customer.creditPayments,
-      ledger: customer.creditLedger,
+      ledger,
     };
   }
 
@@ -313,7 +325,7 @@ export class CustomerService {
       action: 'PAYMENT_RECORDED',
       entity: 'Customer',
       entityId: customerId,
-      newValue: { amount: data.amount, method, reference, paymentDate: paidAt, receiptNumber },
+      newValue: { amount: data.amount, method, reference, paymentDate: paidAt, receiptNumber, customerName: customer.name },
     });
 
     return payment;

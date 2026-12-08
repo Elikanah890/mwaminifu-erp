@@ -99,7 +99,7 @@ export default function ReturnsPage() {
     setSubmitting(true);
     try {
       await apiClient.put(`/sales/${saleTarget.id}/refund`, { reason, items });
-      toast(t('returns'), 'success');
+      toast(t('refundRecorded'), 'success');
       setCreateOpen(false);
       load();
     } catch (err) {

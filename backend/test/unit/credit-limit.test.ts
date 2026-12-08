@@ -11,10 +11,10 @@ describe('evaluateCreditLimit', () => {
     expect(missing.allowed).toBe(false);
   });
 
-  it('allows an Owner override when no limit is configured', () => {
+  it('never allows a missing-limit sale, even with an override flag', () => {
     const result = evaluateCreditLimit({ creditLimit: 0, outstandingBalance: 0, creditAmount: 10_000, overrideAllowed: true });
     expect(result.notConfigured).toBe(true);
-    expect(result.allowed).toBe(true);
+    expect(result.allowed).toBe(false);
   });
 
   it('allows a credit sale within the limit and reports available credit', () => {

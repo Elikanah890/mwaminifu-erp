@@ -479,6 +479,8 @@ export interface Product {
   minPrice?: number | null;
   maxPrice?: number | null;
   maxDiscountPercent?: number;
+  maxDiscountType?: string;
+  maxDiscountValue?: number;
   reorderLevel: number;
   stockQuantity: number;
   unit: string;
@@ -1112,8 +1114,8 @@ export interface CustomerProfile {
       product?: { name?: string | null } | null;
     }>;
   }>;
-  recentPayments: Array<{ id: string; amount: number; paymentDate: string; method: string; notes?: string | null }>;
-  ledger: Array<{ id: string; type: string; amount: number; balanceAfter: number; description?: string | null; createdAt: string }>;
+  recentPayments: Array<{ id: string; amount: number; paymentDate: string; method: string; notes?: string | null; receiptNumber?: string | null; reference?: string | null }>;
+  ledger: Array<{ id: string; type: string; amount: number; balanceAfter: number; description?: string | null; createdAt: string; receiptNumber?: string | null; reference?: string | null }>;
 }
 
 export interface EmployeeActivitySummary {

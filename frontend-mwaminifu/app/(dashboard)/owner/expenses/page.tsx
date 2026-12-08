@@ -123,7 +123,7 @@ export default function OwnerExpensesPage() {
         expenseDate: form.expenseDate,
         paymentMethod: form.paymentMethod,
       });
-      toast(t('create'), 'success');
+      toast(t('createdSuccessfully'), 'success');
       setAddOpen(false);
       setForm({ category: 'Rent', amount: '', description: '', expenseDate: new Date().toISOString().slice(0, 10), paymentMethod: 'cash' });
       load();
@@ -148,7 +148,7 @@ export default function OwnerExpensesPage() {
     setDeleting(true);
     try {
       await apiClient.del(`/expenses/${deleteTarget.id}`, { reason: deleteReason.trim() });
-      toast(t('delete'), 'success');
+      toast(t('deletedSuccessfully'), 'success');
       setDeleteTarget(null);
       setDeleteReason('');
       load();
@@ -179,7 +179,7 @@ export default function OwnerExpensesPage() {
       if (recurringForm.frequency === 'WEEKLY') payload.dayOfWeek = Number(recurringForm.dayOfWeek);
       if (recurringForm.frequency === 'MONTHLY') payload.dayOfMonth = Number(recurringForm.dayOfMonth);
       await apiClient.post(`/shops/${activeShopId}/recurring-expenses`, payload);
-      toast(t('create'), 'success');
+      toast(t('createdSuccessfully'), 'success');
       setRecurringOpen(false);
       loadRecurring();
     } catch (err) {

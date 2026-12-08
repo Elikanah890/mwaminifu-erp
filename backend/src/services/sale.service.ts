@@ -36,6 +36,7 @@ export class SaleService {
       requireOpenShift?: boolean;
       creditLimitOverride?: boolean;
       allowBelowCostOverride?: boolean;
+      allowDiscountOverride?: boolean;
       actorRole?: string;
       actorPermissions?: string[];
     } = {}
@@ -47,7 +48,7 @@ export class SaleService {
     if (data.clientId) {
       const existing = await prisma.sale.findFirst({
         where: { clientId: data.clientId, shopId },
-        include: { items: { include: { product: { select: { name: true } } } } },
+        include: { items: { include: { product: { select: { name: true } } } }, user: { select: { name: true } } },
       });
       if (existing) return existing;
     }
@@ -86,6 +87,9 @@ export class SaleService {
       } | null;
     } = { details: null };
     const belowCostSales: Array<{ productId: string; productName: string; unitPrice: number; unitCost: number; quantity: number; unitName: string }> = [];
+    const priceOverrides: Array<{ productName: string; originalUnitPrice: number; unitPrice: number; quantity: number }> = [];
+    const discountOverrides: Array<{ productName: string; requested: number; allowed: number }> = [];
+    const discountOverrideAllowed = opts.allowDiscountOverride === true && opts.actorRole === 'BUSINESS_OWNER';
     try {
     sale = await prisma.$transaction(async (tx) => {
       const receiptNumber = generateReceiptNumber();
@@ -109,6 +113,7 @@ export class SaleService {
         productId: string;
         quantity: number;
         unitPrice: number;
+        originalUnitPrice?: number;
         costPrice: number;
         discount: number;
         tax: number;
@@ -139,6 +144,10 @@ export class SaleService {
         let baseUnitsPerConfig = item.baseUnitsPerConfig ?? item.baseUnits ?? 1;
         let unitName = item.unitName ?? item.unit ?? product.unit;
         let unitPrice = item.unitPrice;
+        let listUnitPrice = item.unitPrice ?? 0;
+        const canChangePrice =
+          opts.actorRole === 'BUSINESS_OWNER' ||
+          (opts.actorPermissions ?? []).includes('sales:price_override');
 
         if (item.unitConfigId) {
           const cfg = await tx.productUnitConfig.findFirst({
@@ -155,22 +164,29 @@ export class SaleService {
           unitName = cfg.unitName;
           const shopPrice = priceByKey.get(cfg.id);
           const listPrice = shopPrice?.sellingPrice ?? cfg.sellingPrice;
+          listUnitPrice = listPrice;
           const minPrice = shopPrice?.minPrice ?? cfg.minPrice;
           const maxPrice = shopPrice?.maxPrice ?? cfg.maxPrice;
           if (unitPrice == null) unitPrice = listPrice;
-          // Price overrides are always constrained to the shop's min/max range.
-          if (minPrice != null && unitPrice < minPrice) unitPrice = minPrice;
-          if (maxPrice != null && unitPrice > maxPrice) unitPrice = maxPrice;
+          // A permitted price override is not constrained to min/max; it is
+          // still checked against purchase cost below.
+          if (!canChangePrice) {
+            if (minPrice != null && unitPrice < minPrice) unitPrice = minPrice;
+            if (maxPrice != null && unitPrice > maxPrice) unitPrice = maxPrice;
+          }
         } else {
           // Base-unit price comes from the shop-specific price row, falling
           // back to the legacy product columns for oldest records.
           const shopPrice = priceByKey.get('base');
           const listPrice = shopPrice?.sellingPrice ?? product.sellingPrice;
+          listUnitPrice = listPrice;
           const minPrice = shopPrice?.minPrice ?? product.minPrice;
           const maxPrice = shopPrice?.maxPrice ?? product.maxPrice;
           if (unitPrice == null) unitPrice = listPrice;
-          if (minPrice != null && unitPrice < minPrice) unitPrice = minPrice;
-          if (maxPrice != null && unitPrice > maxPrice) unitPrice = maxPrice;
+          if (!canChangePrice) {
+            if (minPrice != null && unitPrice < minPrice) unitPrice = minPrice;
+            if (maxPrice != null && unitPrice > maxPrice) unitPrice = maxPrice;
+          }
         }
 
         if (!Number.isInteger(item.quantity) && !isDecimalUnit(unitName)) {
@@ -183,6 +199,15 @@ export class SaleService {
 
         const totalBaseUnits = round3(item.quantity * baseUnitsPerConfig);
         const resolvedUnitPrice = unitPrice ?? product.sellingPrice;
+        const originalUnitPrice = round2(listUnitPrice || product.sellingPrice || resolvedUnitPrice);
+        const priceChanged = Math.abs(originalUnitPrice - resolvedUnitPrice) > 0.005;
+        if (priceChanged && !canChangePrice) {
+          throw {
+            status: 422,
+            code: 'PRICE_OVERRIDE_FORBIDDEN',
+            message: 'Huna ruhusa ya kubadilisha bei wakati wa kuuza.',
+          };
+        }
 
         if (!data.allowNegativeStock && product.stockQuantity < totalBaseUnits && product.isActive) {
           throw {
@@ -196,13 +221,21 @@ export class SaleService {
         if (itemDiscount > item.quantity * resolvedUnitPrice) {
           throw { status: 422, code: 'VALIDATION_ERROR', message: `Discount cannot exceed the line total for "${product.name}"` };
         }
-        const itemDiscountCap = maxLineDiscount(resolvedUnitPrice, item.quantity, product.maxDiscountPercent);
+        const itemDiscountCap = maxLineDiscount(
+          resolvedUnitPrice,
+          item.quantity,
+          product.maxDiscountType,
+          product.maxDiscountValue
+        );
         if (itemDiscount > itemDiscountCap + 0.005) {
-          throw {
-            status: 422,
-            code: 'DISCOUNT_LIMIT_EXCEEDED',
-            message: `Discount for "${product.name}" exceeds its allowed limit of ${product.maxDiscountPercent || 0}%.`,
-          };
+          if (!discountOverrideAllowed) {
+            throw {
+              status: 422,
+              code: 'DISCOUNT_LIMIT_EXCEEDED',
+              message: `Punguzo la juu kwa bidhaa hii ni TZS ${itemDiscountCap}.`,
+            };
+          }
+          discountOverrides.push({ productName: product.name, requested: itemDiscount, allowed: itemDiscountCap });
         }
         totalDiscountCap += itemDiscountCap;
         itemDiscountApplied += itemDiscount;
@@ -211,22 +244,42 @@ export class SaleService {
 
         const unitCost = sellingUnitCost(product.costPrice, baseUnitsPerConfig);
         const effectiveUnitPrice = item.quantity > 0 ? round2(itemTotal / item.quantity) : resolvedUnitPrice;
-        if (isBelowCost(effectiveUnitPrice, unitCost)) {
+        const baseBelowCost = isBelowCost(resolvedUnitPrice, unitCost);
+        const effectiveBelowCost = isBelowCost(effectiveUnitPrice, unitCost);
+        // A discount may never take a product below its purchase cost, even
+        // for the Owner. Only an explicit price override may do that.
+        if (effectiveBelowCost && !baseBelowCost) {
+          throw {
+            status: 422,
+            code: 'DISCOUNT_BELOW_COST',
+            message: `Punguzo linafanya bei ya "${product.name}" kuwa chini ya bei ya kununua (TZS ${unitCost}).`,
+          };
+        }
+        if (baseBelowCost) {
           const overrideAllowed = opts.allowBelowCostOverride === true && opts.actorRole === 'BUSINESS_OWNER';
           if (!overrideAllowed) {
             throw {
               status: 422,
               code: 'BELOW_COST',
-              message: `"${product.name}" is priced below cost. Cost ${unitCost}, price ${effectiveUnitPrice}. Only the Owner can approve selling below cost.`,
+              message: `Bidhaa hii haiwezi kuuzwa chini ya bei ya kununua (TZS ${unitCost}).`,
             };
           }
           belowCostSales.push({
             productId: product.id,
             productName: product.name,
-            unitPrice: effectiveUnitPrice,
+            unitPrice: resolvedUnitPrice,
             unitCost,
             quantity: item.quantity,
             unitName,
+          });
+        }
+
+        if (priceChanged) {
+          priceOverrides.push({
+            productName: product.name,
+            originalUnitPrice,
+            unitPrice: resolvedUnitPrice,
+            quantity: item.quantity,
           });
         }
 
@@ -236,6 +289,7 @@ export class SaleService {
           productId: item.productId,
           quantity: item.quantity,
           unitPrice: resolvedUnitPrice,
+          originalUnitPrice,
           costPrice: product.costPrice || 0,
           discount: itemDiscount,
           tax: itemTax,
@@ -298,14 +352,34 @@ export class SaleService {
       const totalDiscount = data.discount || 0;
       const remainingDiscountCap = Math.max(0, round2(totalDiscountCap - itemDiscountApplied));
       if (totalDiscount > remainingDiscountCap + 0.005) {
-        throw {
-          status: 422,
-          code: 'DISCOUNT_LIMIT_EXCEEDED',
-          message: `Discount exceeds the product limit for this sale. Maximum allowed: ${remainingDiscountCap}.`,
-        };
+        if (!discountOverrideAllowed) {
+          throw {
+            status: 422,
+            code: 'DISCOUNT_LIMIT_EXCEEDED',
+            message: `Punguzo la juu kwa bidhaa hizi ni TZS ${remainingDiscountCap}.`,
+          };
+        }
+        discountOverrides.push({ productName: 'SALE', requested: totalDiscount, allowed: remainingDiscountCap });
       }
       if (totalDiscount > totalAmount) {
         throw { status: 422, code: 'VALIDATION_ERROR', message: 'Discount cannot exceed the sale subtotal' };
+      }
+      // The order-level discount is shared across lines proportionally; no
+      // line may end up below its purchase cost because of that discount.
+      if (totalDiscount > 0 && totalAmount > 0) {
+        const ratio = totalDiscount / totalAmount;
+        for (const line of saleItems) {
+          const lineCost = sellingUnitCost(line.costPrice, line.baseUnitsPerConfig);
+          if (lineCost <= 0 || line.unitPrice + 0.005 < lineCost) continue;
+          const finalUnit = line.quantity > 0 ? round2((line.total * (1 - ratio)) / line.quantity) : line.unitPrice;
+          if (isBelowCost(finalUnit, lineCost)) {
+            throw {
+              status: 422,
+              code: 'DISCOUNT_BELOW_COST',
+              message: `Punguzo la jumla linafanya bei ya bidhaa kuwa chini ya bei ya kununua (TZS ${lineCost}).`,
+            };
+          }
+        }
       }
       const grandTotal = round2(totalAmount - totalDiscount + (data.tax || 0));
       if (grandTotal < 0) {
@@ -360,11 +434,13 @@ export class SaleService {
           creditAmount: creditPayment.amount,
           overrideAllowed,
         });
-        if (creditCheck.notConfigured && !creditCheck.allowed) {
+        // A missing limit is never overridable: nobody may sell on credit
+        // until the Owner sets a limit for this customer.
+        if (creditCheck.notConfigured) {
           throw {
             status: 422,
             code: 'CREDIT_LIMIT_NOT_CONFIGURED',
-            message: 'This customer has no credit limit set. The Owner must set a limit or approve this credit sale.',
+            message: 'This customer has no credit limit set. Ask the Owner to set a limit first.',
           };
         }
         if (creditCheck.exceeds && !creditCheck.allowed) {
@@ -374,7 +450,7 @@ export class SaleService {
             message: `Credit limit exceeded. Limit ${creditCheck.limit}, current debt ${creditCustomer.outstandingBalance}, projected ${creditCheck.projected}. Owner approval is required.`,
           };
         }
-        if (creditCheck.allowed && (creditCheck.exceeds || creditCheck.notConfigured)) {
+        if (creditCheck.exceeds && creditCheck.allowed) {
           creditOverride.details = {
             customerId: creditCustomer.id,
             customerName: creditCustomer.name,
@@ -383,7 +459,6 @@ export class SaleService {
             creditAmount: creditPayment.amount,
             projectedOutstanding: creditCheck.projected,
             excess: creditCheck.excess,
-            reason: creditCheck.notConfigured ? 'NO_LIMIT_SET' : 'LIMIT_EXCEEDED',
           };
         }
       }
@@ -419,7 +494,7 @@ export class SaleService {
             create: saleItems,
           },
         },
-        include: { items: { include: { product: { select: { name: true } } } } },
+        include: { items: { include: { product: { select: { name: true } } } }, user: { select: { name: true } }, customer: { select: { name: true } } },
       });
 
       // Update customer credit balance and ledger
@@ -479,7 +554,14 @@ export class SaleService {
           action: 'SALE_CREATED',
           entity: 'Sale',
           entityId: newSale.id,
-          newValue: { receiptNumber, grandTotal, paymentMethod, status: 'COMPLETED', items: data.items.length },
+          newValue: {
+            receiptNumber,
+            grandTotal,
+            paymentMethod,
+            status: 'COMPLETED',
+            items: (newSale.items ?? []).map((i) => ({ name: i.product?.name ?? 'Bidhaa', quantity: i.quantity })),
+            customerName: newSale.customer?.name ?? null,
+          },
         },
       });
 
@@ -488,7 +570,7 @@ export class SaleService {
     } catch (err) {
       // Concurrent replay of the same offline sale: return the original.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002' && data.clientId) {
-        const existing = await prisma.sale.findFirst({ where: { clientId: data.clientId, shopId }, include: { items: { include: { product: { select: { name: true } } } } } });
+        const existing = await prisma.sale.findFirst({ where: { clientId: data.clientId, shopId }, include: { items: { include: { product: { select: { name: true } } } }, user: { select: { name: true } } } });
         if (existing) return existing;
       }
       throw err;
@@ -504,6 +586,37 @@ export class SaleService {
         newValue: {
           receiptNumber: sale.receiptNumber,
           items: belowCostSales,
+          approvedBy: userId,
+        },
+      });
+    }
+
+    if (priceOverrides.length > 0) {
+      await auditService.logDetailed({
+        shopId,
+        userId,
+        action: 'SALE_PRICE_OVERRIDE',
+        entity: 'Sale',
+        entityId: sale.id,
+        newValue: {
+          receiptNumber: sale.receiptNumber,
+          items: priceOverrides,
+          approvedBy: userId,
+        },
+      });
+    }
+
+    if (discountOverrides.length > 0) {
+      await auditService.logDetailed({
+        shopId,
+        userId,
+        action: 'SALE_DISCOUNT_OVERRIDE',
+        entity: 'Sale',
+        entityId: sale.id,
+        newValue: {
+          receiptNumber: sale.receiptNumber,
+          discount: sale.discount,
+          overrides: discountOverrides,
           approvedBy: userId,
         },
       });
@@ -748,20 +861,10 @@ export class SaleService {
       prisma.sale.count({ where }),
     ]);
 
-    const shiftIds = Array.from(new Set(sales.map((s) => s.shiftId).filter(Boolean))) as string[];
-    const openShifts = shiftIds.length
-      ? await prisma.shift.findMany({
-          where: { id: { in: shiftIds }, shopId, status: 'OPEN' },
-          select: { id: true },
-        })
-      : [];
-    const openShiftIds = new Set(openShifts.map((s) => s.id));
     const now = new Date();
     const withEligibility = sales.map((sale) => ({
       ...sale,
-      canVoid:
-        sale.status === 'COMPLETED' &&
-        (isSameBusinessDay(sale.saleDate, now) || Boolean(sale.shiftId && openShiftIds.has(sale.shiftId))),
+      canVoid: sale.status === 'COMPLETED' && isSameBusinessDay(sale.saleDate, now),
     }));
 
     return { sales: withEligibility, total, page, limit };
@@ -791,7 +894,7 @@ export class SaleService {
   ) {
     const sale = await prisma.sale.findFirst({
       where: { id: saleId, shopId, status: 'COMPLETED' },
-      include: { items: { include: { product: true } } },
+      include: { items: { include: { product: true } }, customer: { select: { name: true } } },
     });
 
     if (!sale) {
@@ -894,7 +997,15 @@ export class SaleService {
           action: status === 'COMPLETED' ? 'REFUND_CREATED' : 'REFUND_REQUESTED',
           entity: 'Refund',
           entityId: created.id,
-          newValue: { saleId, refundNumber, amount: refundAmount, reason: data.reason, items: refundLines.length },
+          newValue: {
+            saleId,
+            refundNumber,
+            amount: refundAmount,
+            reason: data.reason,
+            items: refundLines.length,
+            receiptNumber: sale.receiptNumber,
+            customerName: sale.customer?.name ?? null,
+          },
         },
       });
 
@@ -1011,27 +1122,18 @@ export class SaleService {
   async voidSale(saleId: string, shopId: string, userId: string, data: { reason?: string }) {
     const sale = await prisma.sale.findFirst({
       where: { id: saleId, shopId, status: 'COMPLETED' },
-      include: { items: { include: { product: true } } },
+      include: { items: { include: { product: true } }, customer: { select: { name: true } } },
     });
 
     if (!sale) {
       throw { status: 404, code: 'NOT_FOUND', message: 'Completed sale not found' };
     }
 
-    const sameBusinessDay = isSameBusinessDay(sale.saleDate, new Date());
-    let openShift = false;
-    if (!sameBusinessDay && sale.shiftId) {
-      const shift = await prisma.shift.findFirst({
-        where: { id: sale.shiftId, shopId, status: 'OPEN' },
-        select: { id: true },
-      });
-      openShift = Boolean(shift);
-    }
-    if (!sameBusinessDay && !openShift) {
+    if (!isSameBusinessDay(sale.saleDate, new Date())) {
       throw {
         status: 422,
         code: 'VOID_WINDOW_CLOSED',
-        message: 'Only sales from today (or from a shift that is still open) can be voided. Use Returns/Refund for older sales.',
+        message: 'Mauzo ya siku zilizopita hayawezi kughairiwa. Tumia Bidhaa Zilizorudishwa na Pesa Kurudishwa.',
       };
     }
 
@@ -1075,7 +1177,13 @@ export class SaleService {
           entity: 'Sale',
           entityId: saleId,
           oldValue: { status: sale.status },
-          newValue: { status: 'VOIDED', reason },
+          newValue: {
+            status: 'VOIDED',
+            reason,
+            receiptNumber: sale.receiptNumber,
+            amount: sale.grandTotal,
+            customerName: sale.customer?.name ?? null,
+          },
         },
       });
 
@@ -1135,7 +1243,7 @@ export class SaleService {
   async setRefundStatus(refundId: string, shopId: string, userId: string, status: 'APPROVED' | 'REJECTED' | 'COMPLETED', note?: string) {
     const refund = await prisma.refund.findFirst({
       where: { id: refundId, shopId },
-      include: { sale: { include: { items: true } } },
+      include: { sale: { include: { items: true } }, customer: { select: { name: true } } },
     });
     if (!refund) {
       throw { status: 404, code: 'NOT_FOUND', message: 'Refund not found' };
@@ -1148,7 +1256,7 @@ export class SaleService {
       const updated = await prisma.$transaction(async (tx) => {
         const res = await tx.refund.update({ where: { id: refundId }, data: { status: 'REJECTED', approvedBy: userId, notes: note || refund.notes } });
         await tx.auditLog.create({
-          data: { shopId, userId, action: 'REFUND_REJECTED', entity: 'Refund', entityId: refundId, oldValue: { status: 'PENDING' }, newValue: { status: 'REJECTED' } },
+          data: { shopId, userId, action: 'REFUND_REJECTED', entity: 'Refund', entityId: refundId, oldValue: { status: 'PENDING' }, newValue: { status: 'REJECTED', refundNumber: refund.refundNumber, amount: refund.amount, customerName: refund.customer?.name ?? null, receiptNumber: refund.sale?.receiptNumber ?? null } },
         });
         return res;
       });
@@ -1178,7 +1286,7 @@ export class SaleService {
       });
 
       await tx.auditLog.create({
-        data: { shopId, userId, action: 'REFUND_APPROVED', entity: 'Refund', entityId: refundId, oldValue: { status: 'PENDING' }, newValue: { status: 'COMPLETED' } },
+        data: { shopId, userId, action: 'REFUND_APPROVED', entity: 'Refund', entityId: refundId, oldValue: { status: 'PENDING' }, newValue: { status: 'COMPLETED', refundNumber: refund.refundNumber, amount: refund.amount, customerName: refund.customer?.name ?? null, receiptNumber: refund.sale?.receiptNumber ?? null } },
       });
 
       return res;

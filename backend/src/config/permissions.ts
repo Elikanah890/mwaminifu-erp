@@ -14,11 +14,13 @@ export const PERMISSION = {
   SALES_VIEW: 'sales:view',
   SALES_CANCEL: 'sales:cancel',
   SALES_REFUND: 'sales:refund',
+  SALES_PRICE_OVERRIDE: 'sales:price_override',
 
   // Products / inventory
   PRODUCTS_VIEW: 'products:view',
   PRODUCTS_CREATE: 'products:create',
   PRODUCTS_UPDATE: 'products:update',
+  PRODUCTS_PRICE: 'products:price',
   PRODUCTS_DELETE: 'products:delete',
   PRODUCTS_DISCOUNT: 'products:discount',
   INVENTORY_VIEW: 'inventory:view',

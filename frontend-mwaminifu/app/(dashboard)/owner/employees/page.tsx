@@ -4,9 +4,10 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { EmployeeRow, SaleListItem } from '@/lib/types';
+import { AuditLogEntry, EmployeeRow } from '@/lib/types';
 import { formatDate, formatCurrency, formatDateTime, errorMessage } from '@/lib/format';
 import { roleLabel, statusLabel } from '@/lib/i18n/labels';
+import { activitySentence } from '@/lib/i18n/activity';
 import { PERMISSION_GROUPS } from '@/lib/permissions/meta';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonTable, SkeletonCard, EmptyState } from '@/components/Spinner';
@@ -38,14 +39,14 @@ const DEFAULT_EMPLOYEE_PERMISSIONS = [
 
 export default function OwnerEmployeesPage() {
   const { activeShopId, shops, setActiveShopId, loading: shopLoading } = useShop();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const [employees, setEmployees] = useState<EmployeeRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [permTarget, setPermTarget] = useState<EmployeeRow | null>(null);
   const [activityTarget, setActivityTarget] = useState<EmployeeRow | null>(null);
-  const [activitySales, setActivitySales] = useState<SaleListItem[]>([]);
+  const [activityLogs, setActivityLogs] = useState<AuditLogEntry[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ name: '', email: '', phone: '', role: 'Cashier', shopId: '' });
@@ -142,11 +143,11 @@ export default function OwnerEmployeesPage() {
   const openActivity = async (emp: EmployeeRow) => {
     if (!emp.user?.id || !activeShopId) return;
     setActivityTarget(emp);
-    setActivitySales([]);
+    setActivityLogs([]);
     setActivityLoading(true);
     try {
-      const res = await apiClient.get<SaleListItem[]>(`/shops/${activeShopId}/sales?userId=${emp.user.id}&limit=20`);
-      setActivitySales(res.data ?? []);
+      const res = await apiClient.get<AuditLogEntry[]>(`/shops/${activeShopId}/audit-logs?userId=${emp.user.id}&limit=50`);
+      setActivityLogs(res.data ?? []);
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {
@@ -317,31 +318,17 @@ export default function OwnerEmployeesPage() {
       <Modal open={!!activityTarget} title={`${t('activity')} — ${activityTarget?.user?.name ?? ''}`} onClose={() => setActivityTarget(null)} wide>
         {activityLoading ? (
           <SkeletonCard rows={4} />
-        ) : activitySales.length === 0 ? (
-          <EmptyState message={t('noSalesByEmployee')} />
+        ) : activityLogs.length === 0 ? (
+          <EmptyState message={t('noData')} />
         ) : (
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur text-left text-xs uppercase tracking-wider text-subtle-foreground">
-              <tr>
-                <th className="px-4 py-2">{t('receipt')}</th>
-                <th className="px-4 py-2">{t('date')}</th>
-                <th className="px-4 py-2">{t('customer')}</th>
-                <th className="px-4 py-2 text-right">{t('total')}</th>
-                <th className="px-4 py-2">{t('status')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {activitySales.map((s) => (
-                <tr key={s.id} className="hover:bg-muted transition-colors">
-                  <td className="px-4 py-2 font-medium text-foreground">{s.receiptNumber ?? '-'}</td>
-                  <td className="px-4 py-2 text-muted-foreground">{formatDateTime(s.saleDate)}</td>
-                  <td className="px-4 py-2 text-muted-foreground">{s.customer?.name ?? t('walkInCustomer')}</td>
-                  <td className="px-4 py-2 text-right font-semibold text-secondary">{formatCurrency(s.grandTotal)}</td>
-                  <td className="px-4 py-2 text-muted-foreground">{statusLabel(t, s.status)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="max-h-[60vh] overflow-y-auto divide-y divide-border">
+            {activityLogs.map((l) => (
+              <div key={l.id} className="py-2.5 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                <p className="text-sm text-foreground">{activitySentence(l, t, locale)}</p>
+                <span className="text-xs text-subtle-foreground whitespace-nowrap">{formatDateTime(l.createdAt)}</span>
+              </div>
+            ))}
+          </div>
         )}
       </Modal>
     </PageWrapper>

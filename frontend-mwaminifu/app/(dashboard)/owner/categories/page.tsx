@@ -59,10 +59,10 @@ export default function CategoriesPage() {
       const body = { name: form.name, description: form.description || undefined, parentId: form.parentId || null };
       if (editing) {
         await apiClient.put(`/categories/${editing.id}`, body);
-        toast(t('update'), 'success');
+        toast(t('savedChanges'), 'success');
       } else {
         await apiClient.post(`/shops/${activeShopId}/categories`, body);
-        toast(t('addCategory'), 'success');
+        toast(t('categoryAddedSuccess'), 'success');
       }
       setModalOpen(false);
       load();
@@ -77,7 +77,7 @@ export default function CategoriesPage() {
     if (!window.confirm(`${t('archive')} ${c.name}?`)) return;
     try {
       await apiClient.del(`/categories/${c.id}`);
-      toast(t('archive'), 'success');
+      toast(t('archivedSuccessfully'), 'success');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
