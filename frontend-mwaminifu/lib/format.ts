@@ -91,9 +91,21 @@ const UNIT_SW: Record<string, [singular: string, plural: string]> = {
 };
 
 /** Localized unit name for the active UI language (Kg stays Kg). */
+const UNIT_EN_PLURAL: Record<string, string> = {
+  piece: 'pieces', pc: 'pieces', unit: 'units', item: 'items',
+  box: 'boxes', carton: 'cartons', bag: 'bags', bottle: 'bottles',
+  roll: 'rolls', tray: 'trays', loaf: 'loaves', tube: 'tubes',
+  ream: 'reams', pack: 'packs',
+};
+
 export function formatUnitName(name?: string | null, count?: number): string {
   if (!name) return '';
-  if (formatLocale !== 'sw') return name;
+  if (formatLocale !== 'sw') {
+    if (count !== undefined && count !== 1) {
+      return UNIT_EN_PLURAL[name.trim().toLowerCase()] ?? name;
+    }
+    return name;
+  }
   const entry = UNIT_SW[name.trim().toLowerCase()];
   if (!entry) return name;
   return count !== undefined && count !== 1 ? entry[1] : entry[0];

@@ -72,10 +72,20 @@ export function activitySentence(log: AuditLogEntry, t: Translator, locale: stri
       return sw
         ? `${name} ameongeza gharama ya ${expenseCategoryLabel(locale, text(nv.category))} ya ${formatCurrency(amount)}`
         : `${name} added an expense (${expenseCategoryLabel(locale, text(nv.category))}) of ${formatCurrency(amount)}`;
-    case 'EXPENSE_APPROVED':
-      return sw ? `${name} ameidhinisha gharama ya ${formatCurrency(amount)}` : `${name} approved an expense of ${formatCurrency(amount)}`;
-    case 'EXPENSE_REJECTED':
-      return sw ? `${name} amekataa gharama ya ${formatCurrency(amount)}` : `${name} rejected an expense of ${formatCurrency(amount)}`;
+    case 'EXPENSE_APPROVED': {
+      const category = expenseCategoryLabel(locale, text(nv.category));
+      const by = text(nv.recordedBy);
+      return sw
+        ? `${name} ameidhinisha gharama ya ${category || 'matumizi'} ya ${formatCurrency(amount)}${by ? ` (iliyoandikwa na ${by})` : ''}`
+        : `${name} approved a ${category || 'expense'} expense of ${formatCurrency(amount)}${by ? ` (recorded by ${by})` : ''}`;
+    }
+    case 'EXPENSE_REJECTED': {
+      const category = expenseCategoryLabel(locale, text(nv.category));
+      const by = text(nv.recordedBy);
+      return sw
+        ? `${name} amekataa gharama ya ${category || 'matumizi'} ya ${formatCurrency(amount)}${by ? ` (iliyoandikwa na ${by})` : ''}`
+        : `${name} rejected a ${category || 'expense'} expense of ${formatCurrency(amount)}${by ? ` (recorded by ${by})` : ''}`;
+    }
     case 'EXPENSE_DELETED':
       return sw
         ? `${name} amefuta gharama ya ${formatCurrency(amount)}${reasonPart}`

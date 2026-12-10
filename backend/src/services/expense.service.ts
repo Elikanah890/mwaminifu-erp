@@ -2,6 +2,7 @@ import prisma from '../config/database';
 import { businessDateStart, businessDateEnd } from '../utils/report-period';
 import { Prisma } from '@prisma/client';
 import { auditService } from './audit.service';
+import { approvalService } from './approval.service';
 
 /**
  * Built-in categories. `nameEn` is the stable value stored on expenses so
@@ -189,7 +190,7 @@ export class ExpenseService {
     receiptUrl?: string;
     expenseDate?: string;
     paymentMethod?: string;
-  }) {
+  }, actorRole?: string) {
     assertNotRemovedCategory(data.category);
 
     if (data.clientId) {
@@ -197,19 +198,38 @@ export class ExpenseService {
       if (existing) return existing;
     }
 
-    const expense = await prisma.expense.create({
-      data: {
-        shopId,
-        clientId: data.clientId ?? null,
-        userId,
-        category: data.category,
-        amount: data.amount,
-        description: data.description,
-        receiptUrl: data.receiptUrl,
-        paymentMethod: data.paymentMethod || 'cash',
-        approvalStatus: 'PENDING',
-        expenseDate: data.expenseDate ? new Date(data.expenseDate) : new Date(),
-      },
+    const approved = actorRole === 'BUSINESS_OWNER';
+    const expenseDate = data.expenseDate ? new Date(data.expenseDate) : new Date();
+    const expense = await prisma.$transaction(async (tx) => {
+      const created = await tx.expense.create({
+        data: {
+          shopId,
+          clientId: data.clientId ?? null,
+          userId,
+          category: data.category,
+          amount: data.amount,
+          description: data.description,
+          receiptUrl: data.receiptUrl,
+          paymentMethod: data.paymentMethod || 'cash',
+          approvalStatus: approved ? 'APPROVED' : 'PENDING',
+          expenseDate,
+        },
+      });
+      if (approved) {
+        await tx.cashTransaction.create({
+          data: {
+            shopId,
+            type: 'EXPENSE',
+            method: (data.paymentMethod || 'cash').toLowerCase(),
+            amount: -Math.abs(data.amount),
+            reference: created.id,
+            userId,
+            note: `${data.category}${data.description ? ` — ${data.description}` : ''}`,
+            createdAt: expenseDate,
+          },
+        });
+      }
+      return created;
     });
 
     await auditService.logDetailed({
@@ -218,8 +238,19 @@ export class ExpenseService {
       action: 'EXPENSE_CREATED',
       entity: 'Expense',
       entityId: expense.id,
-      newValue: { category: data.category, amount: data.amount, approvalStatus: 'PENDING' },
+      newValue: { category: data.category, amount: data.amount, approvalStatus: approved ? 'APPROVED' : 'PENDING' },
     });
+
+    const shop = await prisma.shop.findUnique({ where: { id: shopId }, select: { ownerId: true } });
+    if (!approved && shop?.ownerId && shop.ownerId !== userId) {
+      await approvalService.notify(
+        shop.ownerId,
+        shopId,
+        'Ombi la idhini ya gharama',
+        `Gharama mpya ya ${data.category} ya TZS ${data.amount} inasubiri idhini yako.`,
+        { type: 'EXPENSE', expenseId: expense.id }
+      );
+    }
 
     return expense;
   }
@@ -334,7 +365,7 @@ export class ExpenseService {
       throw { status: 422, code: 'VALIDATION_ERROR', message: 'Invalid approval status' };
     }
 
-    const expense = await prisma.expense.findUnique({ where: { id: expenseId } });
+    const expense = await prisma.expense.findUnique({ where: { id: expenseId }, include: { user: { select: { name: true } } } });
     if (!expense) {
       throw { status: 404, code: 'NOT_FOUND', message: 'Expense not found' };
     }
@@ -373,8 +404,22 @@ export class ExpenseService {
       entity: 'Expense',
       entityId: expenseId,
       oldValue: { approvalStatus: expense.approvalStatus },
-      newValue: { approvalStatus },
+      newValue: {
+        approvalStatus,
+        amount: expense.amount,
+        category: expense.category,
+        description: expense.description,
+        recordedBy: expense.user?.name ?? null,
+      },
     });
+
+    await approvalService.notify(
+      expense.userId,
+      expense.shopId,
+      approvalStatus === 'APPROVED' ? 'Gharama imeidhinishwa' : 'Gharama imekataliwa',
+      `Gharama yako ya ${expense.category} ya TZS ${expense.amount} ${approvalStatus === 'APPROVED' ? 'imeidhinishwa' : 'imekataliwa'}.`,
+      { type: 'EXPENSE', expenseId: expense.id, status: approvalStatus }
+    );
 
     return updated;
   }

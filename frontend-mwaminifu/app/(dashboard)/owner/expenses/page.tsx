@@ -164,7 +164,7 @@ export default function OwnerExpensesPage() {
       // Routes are singular: /approve and /reject (not /approved|/rejected).
       const action = status === 'APPROVED' ? 'approve' : 'reject';
       await apiClient.put(`/expenses/${e.id}/${action}`);
-      toast(status === 'APPROVED' ? t('approve') : t('reject'), 'success');
+      toast(status === 'APPROVED' ? t('expenseApproved') : t('expenseRejected'), 'success');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -223,11 +223,17 @@ export default function OwnerExpensesPage() {
     return expenses.filter((e) => (e.approvalStatus ?? 'APPROVED') === statusFilter);
   }, [expenses, statusFilter]);
 
-  const total = useMemo(() => expenses.reduce((s, e) => s + e.amount, 0), [expenses]);
+  const total = useMemo(
+    () => expenses.filter((e) => (e.approvalStatus ?? 'APPROVED') === 'APPROVED').reduce((s, e) => s + e.amount, 0),
+    [expenses]
+  );
 
   const byCategory = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const e of expenses) map[e.category] = (map[e.category] ?? 0) + e.amount;
+    for (const e of expenses) {
+      if ((e.approvalStatus ?? 'APPROVED') !== 'APPROVED') continue;
+      map[e.category] = (map[e.category] ?? 0) + e.amount;
+    }
     return Object.entries(map).map(([category, total]) => ({ category, total }));
   }, [expenses]);
 

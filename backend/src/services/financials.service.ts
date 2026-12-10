@@ -82,7 +82,7 @@ export class FinancialsService {
       0
     );
 
-    const [cashBalance, creditReceivable, loansOutstanding, supplierPayables] = await Promise.all([
+    const [cashBalance, creditReceivable, loansOutstanding, supplierPayables, businessAssets] = await Promise.all([
       this.getCashBalance(shopId, asOf),
       asOf
         ? this.creditReceivableAsOf(shopId, asOf)
@@ -109,9 +109,12 @@ export class FinancialsService {
             .aggregate({ where: { shopId, status: 'ACTIVE' }, _sum: { remainingBalance: true } })
             .then((r) => r._sum.remainingBalance || 0),
       this.getSupplierPayables(shopId),
+      prisma.businessAsset
+        .aggregate({ where: { shopId, ...(asOf ? { acquiredAt: { lte: asOf } } : {}) }, _sum: { amount: true } })
+        .then((r) => r._sum.amount || 0),
     ]);
 
-    const totalAssets = stockValue + Math.max(0, cashBalance) + creditReceivable;
+    const totalAssets = stockValue + Math.max(0, cashBalance) + creditReceivable + businessAssets;
     const totalLiabilities = loansOutstanding + supplierPayables;
     const net = totalAssets - totalLiabilities;
 
@@ -123,6 +126,7 @@ export class FinancialsService {
         creditReceivable,
         loansOutstanding,
         supplierPayables,
+        businessAssets,
         totalAssets,
         totalLiabilities,
         net,
@@ -131,6 +135,7 @@ export class FinancialsService {
         { name: 'stock', label: 'Stock Value', amount: stockValue },
         { name: 'cash', label: 'Cash Balance', amount: Math.max(0, cashBalance) },
         { name: 'credit', label: 'Credit Receivable', amount: creditReceivable },
+        { name: 'businessAssets', label: 'Business assets', amount: businessAssets },
       ],
       liabilities: [
         { name: 'loans', label: 'Loans Outstanding', amount: loansOutstanding },

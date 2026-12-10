@@ -20,6 +20,7 @@ export const PERMISSION_GROUPS: Array<{
     { id: 'products:discount', labelKey: 'permProductsDiscount', descKey: 'permProductsDiscountDesc' },
     { id: 'inventory:view', labelKey: 'permInventoryView', descKey: 'permInventoryViewDesc' },
     { id: 'inventory:adjust', labelKey: 'permInventoryAdjust', descKey: 'permInventoryAdjustDesc' },
+    { id: 'damage:report', labelKey: 'permDamageReport', descKey: 'permDamageReportDesc' },
   ] },
   { title: 'customersCredit', items: [
     { id: 'customers:view', labelKey: 'permCustomersView', descKey: 'permCustomersViewDesc' },

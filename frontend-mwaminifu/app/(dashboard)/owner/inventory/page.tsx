@@ -15,6 +15,7 @@ import StatusBadge from '@/components/StatusBadge';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import { useToast } from '@/components/Toast';
 import { usePermissions } from '@/lib/context/PermissionsContext';
+import { productCategoryLabel } from '@/lib/i18n/labels';
 import { Package, PackageMinus, Plus, Search, Pencil, Trash2, Upload, X, Download, Percent, ScanBarcode, Wand2 } from 'lucide-react';
 
 const UNITS = ['piece', 'pack', 'bottle', 'box', 'carton', 'kg', 'gram', 'litre', 'millilitre', 'metre', 'dozen', 'tray', 'loaf', 'tube', 'ream'];
@@ -23,13 +24,13 @@ const UNITS = ['piece', 'pack', 'bottle', 'box', 'carton', 'kg', 'gram', 'litre'
 const L_SW = {
   name: 'Jina la Bidhaa',
   category: 'Kategoria',
-  smallestUnit: 'Kipimo Kidogo',
+  smallestUnit: 'Kipimo',
   smallestUnitHelp: 'Kipimo unachohesabu bidhaa (mfano: piece, kg)',
-  costPrice: 'Bei ya Kununua',
+  costPrice: 'Bei ya kununua (wastani)',
   costPriceHelp: 'Bei unayonunua kwa kipimo kidogo',
   sellingPrice: 'Bei ya Kuuza',
   stock: 'Idadi Iliyopo',
-  reorder: 'Kikomo cha Kuagiza',
+  reorder: 'Kiwango cha Kuagiza',
   reorderHelp: 'Tahadhari utakapofikia idadi hii',
   image: 'Picha',
   otherUnits: 'Vipimo Vingine',
@@ -63,7 +64,7 @@ const L_EN = {
   category: 'Category',
   smallestUnit: 'Smallest unit',
   smallestUnitHelp: 'The unit you count this product in (e.g. piece, kg)',
-  costPrice: 'Purchase price',
+  costPrice: 'Average cost price',
   costPriceHelp: 'The price you buy at for the smallest unit',
   sellingPrice: 'Selling price',
   stock: 'Stock on hand',
@@ -127,7 +128,7 @@ export default function OwnerInventoryPage() {
 
   const [form, setForm] = useState({
     name: '', sku: '', barcode: '', categoryId: '', brand: '', supplier: '',
-    costPrice: '', sellingPrice: '', maxDiscountType: 'PERCENT', maxDiscountValue: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '',
+    costPrice: '', sellingPrice: '', maxDiscountType: 'PERCENT', maxDiscountValue: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '', hasExpiry: false, expiryDate: '', expiryWarnDays: '30',
   });
   const [images, setImages] = useState<string[]>([]);
   const [configs, setConfigs] = useState<UnitConfigForm[]>([]);
@@ -163,7 +164,7 @@ export default function OwnerInventoryPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ name: '', sku: '', barcode: '', categoryId: '', brand: '', supplier: '', costPrice: '', sellingPrice: '', maxDiscountType: 'PERCENT', maxDiscountValue: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '' });
+    setForm({ name: '', sku: '', barcode: '', categoryId: '', brand: '', supplier: '', costPrice: '', sellingPrice: '', maxDiscountType: 'PERCENT', maxDiscountValue: '', taxRate: '', baseStock: '', baseUnitName: 'piece', reorderLevel: '10', description: '', hasExpiry: false, expiryDate: '', expiryWarnDays: '30' });
     setImages([]);
     setConfigs([]);
     setHasOtherUnits(false);
@@ -176,7 +177,7 @@ export default function OwnerInventoryPage() {
     setForm({
       name: p.name, sku: p.sku ?? '', barcode: p.barcode ?? '', categoryId: p.categoryId ?? '', brand: p.brand ?? '', supplier: p.supplier ?? '',
       costPrice: String(p.costPrice), sellingPrice: String(p.sellingPrice), maxDiscountType: p.maxDiscountType ?? 'PERCENT', maxDiscountValue: String(p.maxDiscountValue ?? p.maxDiscountPercent ?? 0), taxRate: String((p as unknown as { taxRate?: number }).taxRate ?? 0),
-      baseStock: String(p.baseUnitStock ?? p.stockQuantity), baseUnitName: p.baseUnitName ?? p.unit ?? 'piece',
+      baseStock: String(p.baseUnitStock ?? p.stockQuantity), baseUnitName: p.baseUnitName ?? p.unit ?? 'piece', hasExpiry: Boolean(p.hasExpiry), expiryDate: p.expiryDate ? String(p.expiryDate).slice(0,10) : '', expiryWarnDays: String(p.expiryWarnDays ?? 30),
       reorderLevel: String(p.reorderLevel), description: (p as unknown as { description?: string }).description ?? '',
     });
     setImages((p as unknown as { images?: string[] }).images ?? []);
@@ -273,6 +274,9 @@ export default function OwnerInventoryPage() {
       baseUnitStock: Number(form.baseStock) || 0,
       reorderLevel: Number(form.reorderLevel) || 10,
       description: form.description || undefined,
+      hasExpiry: form.hasExpiry,
+      expiryDate: form.hasExpiry && form.expiryDate ? form.expiryDate : undefined,
+      expiryWarnDays: Number(form.expiryWarnDays) || 30,
       images,
       unitConfigs: validConfigs.map((c) => ({
         unitName: c.unitName.trim(),
@@ -445,7 +449,7 @@ export default function OwnerInventoryPage() {
               <tr>
                 <th className="px-4 py-3">{t('products')}</th>
                 <th className="px-4 py-3">{t('category')}</th>
-                <th className="px-4 py-3 text-right">{t('costPrice')}</th>
+                <th className="px-4 py-3 text-right">{t('averageCostPrice')}</th>
                 <th className="px-4 py-3 text-right">{t('sellingPrice')}</th>
                 <th className="px-4 py-3 text-right">{t('stock')}</th>
                 <th className="px-4 py-3">{t('status')}</th>
@@ -466,7 +470,7 @@ export default function OwnerInventoryPage() {
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{p.category?.name ?? '-'}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{productCategoryLabel(locale, p.category?.name)}</td>
                     <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(p.costPrice)}</td>
                     <td className="px-4 py-3 text-right font-medium text-foreground">{formatCurrency(p.sellingPrice)}</td>
                     <td className="px-4 py-3 text-right">
@@ -504,7 +508,7 @@ export default function OwnerInventoryPage() {
                 <label className="block text-sm font-medium text-foreground mb-1">{L.category}</label>
                 <select value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })} className="input-field">
                   <option value="">—</option>
-                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  {categories.map((c) => <option key={c.id} value={c.id}>{productCategoryLabel(locale, c.name)}</option>)}
                 </select>
               </div>
               <div>
@@ -535,13 +539,26 @@ export default function OwnerInventoryPage() {
                 </div>
               )}
               <div>
-                <label className="block text-sm font-medium text-foreground mb-1">{L.stock}</label>
-                <input type="number" min={0} value={form.baseStock} onChange={(e) => setForm({ ...form, baseStock: e.target.value })} className="input-field" />
+                <label className="block text-sm font-medium text-foreground mb-1">{t('quantityInStock')}</label>
+                <input type="number" min={0} value={form.baseStock} readOnly={!!editing} disabled={!!editing} onChange={(e) => setForm({ ...form, baseStock: e.target.value })} className="input-field disabled:opacity-70" />
+                {editing && <p className="mt-1 text-[11px] text-subtle-foreground">{t('stockEditLockedHint')}</p>}
               </div>
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">{L.reorder}</label>
                 <input type="number" min={0} value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} className="input-field" />
                 <p className="mt-1 text-[11px] text-subtle-foreground">{L.reorderHelp}</p>
+              </div>
+              <div className="space-y-2">
+                <label className="flex items-center gap-2 text-sm font-medium text-foreground">
+                  <input type="checkbox" checked={form.hasExpiry} onChange={(e) => setForm({ ...form, hasExpiry: e.target.checked })} />
+                  {t('hasExpiry')}
+                </label>
+                {form.hasExpiry && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="date" value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} className="input-field" />
+                    <input type="number" min={0} value={form.expiryWarnDays} onChange={(e) => setForm({ ...form, expiryWarnDays: e.target.value })} className="input-field" placeholder={t('expiryWarnDays')} />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -701,6 +718,7 @@ export default function OwnerInventoryPage() {
               <option value="Damaged">{t('damaged')}</option>
               <option value="Expired">{t('expired')}</option>
               <option value="Stock count correction">{t('stockCountCorrection')}</option>
+              <option value="Opening stock">{t('openingStock')}</option>
               <option value="Theft / loss">{t('theftLoss')}</option>
               <option value="Other">{t('other')}</option>
             </select>
@@ -731,7 +749,7 @@ export default function OwnerInventoryPage() {
               <label className="block text-sm font-medium text-foreground mb-1">{t('category')}</label>
               <select value={bulkForm.categoryId} onChange={(e) => setBulkForm({ ...bulkForm, categoryId: e.target.value })} className="input-field">
                 <option value="">—</option>
-                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {categories.map((c) => <option key={c.id} value={c.id}>{productCategoryLabel(locale, c.name)}</option>)}
               </select>
             </div>
           )}

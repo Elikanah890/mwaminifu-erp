@@ -14,11 +14,12 @@ import Modal from '@/components/Modal';
 import { useToast } from '@/components/Toast';
 import { Search, Lock, Plus, Package } from 'lucide-react';
 import { usePermissions } from '@/lib/context/PermissionsContext';
+import { productCategoryLabel } from '@/lib/i18n/labels';
 import AccessDenied from '@/components/AccessDenied';
 
 export default function EmployeeInventoryPage() {
   const { activeShopId, loading: shopLoading } = useShop();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { can, loading: permsLoading } = usePermissions();
   const { toast } = useToast();
   const [products, setProducts] = useState<Product[]>([]);
@@ -30,6 +31,13 @@ export default function EmployeeInventoryPage() {
   const loadedShopRef = useRef<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [damageTarget, setDamageTarget] = useState<Product | null>(null);
+  const [damageForm, setDamageForm] = useState({ quantity: '1', damageType: 'Broken', notes: '' });
+  const [damageSaving, setDamageSaving] = useState(false);
+  const [adjustTarget, setAdjustTarget] = useState<Product | null>(null);
+  const [adjustForm, setAdjustForm] = useState({ quantityChange: '', reason: 'Stock count correction' });
+  const [editTarget, setEditTarget] = useState<Product | null>(null);
+  const [editForm, setEditForm] = useState({ name: '', description: '' });
   const [categories, setCategories] = useState<Category[]>([]);
   const [form, setForm] = useState({
     name: '',
@@ -99,7 +107,7 @@ export default function EmployeeInventoryPage() {
         costPrice: Number(form.costPrice) || 0,
         sellingPrice: Number(form.sellingPrice) || 0,
         ...(can('products:discount') ? { maxDiscountType: form.maxDiscountType, maxDiscountValue: Number(form.maxDiscountValue) || 0 } : {}),
-        stockQuantity: Number(form.stockQuantity) || 0,
+        stockQuantity: 0,
         reorderLevel: form.reorderLevel === '' ? undefined : Number(form.reorderLevel),
         baseUnitName: form.baseUnitName.trim() || 'piece',
       });
@@ -133,6 +141,48 @@ export default function EmployeeInventoryPage() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const submitAdjust = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeShopId || !adjustTarget) return;
+    try {
+      await apiClient.post(`/products/${adjustTarget.id}/adjust-stock`, {
+        quantityChange: Number(adjustForm.quantityChange),
+        reason: adjustForm.reason,
+      });
+      toast(t('creditRequestSent'), 'success');
+      setAdjustTarget(null);
+      setRefreshKey((v) => v + 1);
+    } catch (err) { toast(errorMessage(err), 'error'); }
+  };
+
+  const submitEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    try {
+      await apiClient.put(`/products/${editTarget.id}`, { name: editForm.name, description: editForm.description });
+      toast(t('savedChanges'), 'success');
+      setEditTarget(null);
+      setRefreshKey((v) => v + 1);
+    } catch (err) { toast(errorMessage(err), 'error'); }
+  };
+
+  const submitDamage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeShopId || !damageTarget) return;
+    setDamageSaving(true);
+    try {
+      await apiClient.post(`/shops/${activeShopId}/damage-reports`, {
+        productId: damageTarget.id,
+        quantity: Number(damageForm.quantity),
+        damageType: damageForm.damageType,
+        notes: damageForm.notes || undefined,
+      });
+      toast(t('damageReported'), 'success');
+      setDamageTarget(null);
+      setRefreshKey((v) => v + 1);
+    } catch (err) { toast(errorMessage(err), 'error'); } finally { setDamageSaving(false); }
   };
 
   return (
@@ -180,8 +230,9 @@ export default function EmployeeInventoryPage() {
                   <th className="px-4 py-3 font-semibold">{t('products')}</th>
                   <th className="px-4 py-3 font-semibold">{t('category')}</th>
                   <th className="px-4 py-3 text-right font-semibold">{t('sellingPrice')}</th>
-                  <th className="px-4 py-3 text-right font-semibold">{t('stock')}</th>
+                  <th className="px-4 py-3 text-right font-semibold">{t('quantityInStock')}</th>
                   <th className="px-4 py-3 font-semibold">{t('status')}</th>
+                  <th className="px-4 py-3 text-right font-semibold">{t('actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -191,10 +242,15 @@ export default function EmployeeInventoryPage() {
                       <p className="font-medium text-foreground">{p.name}</p>
                       <p className="text-xs text-subtle-foreground">{p.sku ?? '-'} · {formatUnitName(p.unit)}</p>
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{p.category?.name ?? '-'}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{productCategoryLabel(locale, p.category?.name)}</td>
                     <td className="px-4 py-3 text-right font-medium text-foreground">{formatCurrency(p.sellingPrice)}</td>
                     <td className="px-4 py-3 text-right font-semibold">{p.stockQuantity}</td>
                     <td className="px-4 py-3"><StatusBadge active={p.stockQuantity > p.reorderLevel} activeLabel={t('inStock')} inactiveLabel={t('lowStock')} /></td>
+                    <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                      {can('products:update') && <button onClick={() => { setEditTarget(p); setEditForm({ name: p.name, description: '' }); }} className="text-xs font-medium text-primary hover:underline">{t('edit')}</button>}
+                      {can('inventory:adjust') && <button onClick={() => { setAdjustTarget(p); setAdjustForm({ quantityChange: '', reason: 'Stock count correction' }); }} className="text-xs font-medium text-secondary hover:underline">{t('adjustStock')}</button>}
+                      {can('damage:report') && <button onClick={() => { setDamageTarget(p); setDamageForm({ quantity: '1', damageType: 'Broken', notes: '' }); }} className="text-xs font-medium text-danger hover:underline">{t('reportDamage')}</button>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -213,11 +269,11 @@ export default function EmployeeInventoryPage() {
               <label className="block text-sm font-medium text-foreground mb-1">{t('category')}</label>
               <select value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })} className="input-field">
                 <option value="">—</option>
-                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {categories.map((c) => <option key={c.id} value={c.id}>{productCategoryLabel(locale, c.name)}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-foreground mb-1">{t('unit')}</label>
+              <label className="block text-sm font-medium text-foreground mb-1">{t('unitLabel')}</label>
               <input value={form.baseUnitName} onChange={(e) => setForm({ ...form, baseUnitName: e.target.value })} className="input-field" placeholder={t('unitPlaceholder')} />
             </div>
           </div>
@@ -245,10 +301,7 @@ export default function EmployeeInventoryPage() {
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">{t('stock')}</label>
-              <input type="number" min={0} value={form.stockQuantity} onChange={(e) => setForm({ ...form, stockQuantity: e.target.value })} className="input-field" />
-            </div>
+            <p className="text-xs text-muted-foreground sm:col-span-2">{t('stockFromPurchasesHint')}</p>
             <div>
               <label className="block text-sm font-medium text-foreground mb-1">{t('reorderLevel')}</label>
               <input type="number" min={0} value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} className="input-field" />
@@ -259,6 +312,34 @@ export default function EmployeeInventoryPage() {
             <input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} className="input-field" placeholder="1234567890128" />
           </div>
           <button type="submit" disabled={submitting} className="btn-navy w-full">{submitting ? t('saving') : t('addProduct')}</button>
+        </form>
+      </Modal>
+      <Modal open={!!adjustTarget} title={`${t('adjustStock')} — ${adjustTarget?.name ?? ''}`} onClose={() => setAdjustTarget(null)}>
+        <form onSubmit={submitAdjust} className="space-y-3">
+          <input required type="number" value={adjustForm.quantityChange} onChange={(e) => setAdjustForm({ ...adjustForm, quantityChange: e.target.value })} className="input-field" placeholder={t('quantity')} />
+          <select value={adjustForm.reason} onChange={(e) => setAdjustForm({ ...adjustForm, reason: e.target.value })} className="input-field">
+            <option value="Stock count correction">Stock count correction</option><option value="Damaged">Damaged</option><option value="Expired">Expired</option><option value="Theft / loss">Theft / loss</option><option value="Other">Other</option>
+          </select>
+          <button type="submit" className="btn-navy w-full">{t('save')}</button>
+        </form>
+      </Modal>
+
+      <Modal open={!!editTarget} title={`${t('edit')} — ${editTarget?.name ?? ''}`} onClose={() => setEditTarget(null)}>
+        <form onSubmit={submitEdit} className="space-y-3">
+          <input required value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className="input-field" />
+          <input value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} className="input-field" placeholder={t('description')} />
+          <button type="submit" className="btn-navy w-full">{t('save')}</button>
+        </form>
+      </Modal>
+
+      <Modal open={!!damageTarget} title={`${t('reportDamage')} — ${damageTarget?.name ?? ''}`} onClose={() => setDamageTarget(null)}>
+        <form onSubmit={submitDamage} className="space-y-3">
+          <input required type="number" min={1} max={damageTarget?.stockQuantity} value={damageForm.quantity} onChange={(e) => setDamageForm({ ...damageForm, quantity: e.target.value })} className="input-field" placeholder={t('quantity')} />
+          <select value={damageForm.damageType} onChange={(e) => setDamageForm({ ...damageForm, damageType: e.target.value })} className="input-field">
+            <option value="Broken">Broken</option><option value="Wet">Wet</option><option value="Factory defect">Factory defect</option><option value="Other">Other</option>
+          </select>
+          <input value={damageForm.notes} onChange={(e) => setDamageForm({ ...damageForm, notes: e.target.value })} className="input-field" placeholder={t('notes')} />
+          <button type="submit" disabled={damageSaving} className="btn-navy w-full">{damageSaving ? t('loading') : t('save')}</button>
         </form>
       </Modal>
     </PageWrapper>

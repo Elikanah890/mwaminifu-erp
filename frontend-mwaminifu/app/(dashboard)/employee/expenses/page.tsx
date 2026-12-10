@@ -99,7 +99,7 @@ export default function EmployeeExpensesPage() {
   const setApproval = async (expense: Expense, status: 'APPROVED' | 'REJECTED') => {
     try {
       await apiClient.put(`/expenses/${expense.id}/${status === 'APPROVED' ? 'approve' : 'reject'}`);
-      toast(status === 'APPROVED' ? t('approve') : t('reject'), 'success');
+      toast(status === 'APPROVED' ? t('expenseApproved') : t('expenseRejected'), 'success');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');

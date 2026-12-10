@@ -7,6 +7,7 @@ import { evaluateCreditLimit } from '../utils/credit-limit';
 import { sellingUnitCost, isBelowCost } from '../utils/pricing';
 import { maxLineDiscount } from '../utils/discount';
 import { isSameBusinessDay } from '../utils/report-period';
+import { approvalService } from './approval.service';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -37,6 +38,7 @@ export class SaleService {
       creditLimitOverride?: boolean;
       allowBelowCostOverride?: boolean;
       allowDiscountOverride?: boolean;
+      skipApprovalRevalidation?: boolean;
       actorRole?: string;
       actorPermissions?: string[];
     } = {}
@@ -134,6 +136,9 @@ export class SaleService {
         if (!product) {
           throw { status: 404, code: 'NOT_FOUND', message: `Product ${item.productId} not found` };
         }
+        if (product.hasExpiry && product.expiryDate && new Date(product.expiryDate).getTime() < Date.now()) {
+          throw { status: 422, code: 'PRODUCT_EXPIRED', message: `Bidhaa "${product.name}" imeisha muda wake na haiwezi kuuzwa.` };
+        }
 
         const shopPrices = await tx.shopProductPrice.findMany({
           where: { shopId, productId: product.id },
@@ -222,7 +227,7 @@ export class SaleService {
           throw { status: 422, code: 'VALIDATION_ERROR', message: `Discount cannot exceed the line total for "${product.name}"` };
         }
         const itemDiscountCap = maxLineDiscount(
-          resolvedUnitPrice,
+          originalUnitPrice,
           item.quantity,
           product.maxDiscountType,
           product.maxDiscountValue
@@ -248,7 +253,8 @@ export class SaleService {
         const effectiveBelowCost = isBelowCost(effectiveUnitPrice, unitCost);
         // A discount may never take a product below its purchase cost, even
         // for the Owner. Only an explicit price override may do that.
-        if (effectiveBelowCost && !baseBelowCost) {
+        const discountBelowCostAllowed = opts.allowBelowCostOverride === true && opts.actorRole === 'BUSINESS_OWNER';
+        if (effectiveBelowCost && !baseBelowCost && !discountBelowCostAllowed) {
           throw {
             status: 422,
             code: 'DISCOUNT_BELOW_COST',
@@ -372,7 +378,7 @@ export class SaleService {
           const lineCost = sellingUnitCost(line.costPrice, line.baseUnitsPerConfig);
           if (lineCost <= 0 || line.unitPrice + 0.005 < lineCost) continue;
           const finalUnit = line.quantity > 0 ? round2((line.total * (1 - ratio)) / line.quantity) : line.unitPrice;
-          if (isBelowCost(finalUnit, lineCost)) {
+          if (isBelowCost(finalUnit, lineCost) && !(opts.allowBelowCostOverride === true && opts.actorRole === 'BUSINESS_OWNER')) {
             throw {
               status: 422,
               code: 'DISCOUNT_BELOW_COST',
@@ -643,6 +649,10 @@ export class SaleService {
           approvedAt: new Date().toISOString(),
         },
       });
+    }
+
+    if (!opts.skipApprovalRevalidation) {
+      await approvalService.revalidatePendingCreditSales(shopId);
     }
 
     return sale;

@@ -14,6 +14,7 @@ import { DeviceUser } from '@/lib/types';
 import ThemeToggle from '@/components/theme-toggle';
 import InstallButton from '@/components/pwa/InstallButton';
 import SyncStatusButton from '@/components/sync/SyncStatusButton';
+import NotificationBell from '@/components/NotificationBell';
 
 const QUICK_LINKS: Record<PortalRole, Array<{ href: string; label: string }>> = {
   SYSTEM_OWNER: [
@@ -234,12 +235,7 @@ export default function Header({ role, onMenu }: { role: PortalRole; onMenu: () 
               </span>
             </Link>
           ) : (
-            <button
-              className="relative rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground transition-brand"
-              aria-label={t('notifications')}
-            >
-              <Bell size={19} />
-            </button>
+            <NotificationBell role={role} shopId={shopCtx?.activeShop?.id} />
           )}
 
           <div className="relative" ref={userMenuRef}>

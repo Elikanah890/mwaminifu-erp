@@ -157,7 +157,7 @@ export default function EmployeeDashboardPage() {
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-foreground truncate" title={saleProductNames(s)}>{saleProductNames(s)}</p>
                       <p className="text-xs text-subtle-foreground truncate">
-                        {s.customer?.name ?? '—'} · {t('quantity')}: {saleItemCount(s)}
+                        {s.customer?.name ?? t('walkInCustomer')} · {t('quantity')}: {saleItemCount(s)}
                       </p>
                       <p className="text-xs text-subtle-foreground">{formatDateTime(s.saleDate)}</p>
                     </div>

@@ -10,7 +10,7 @@ const MotionLink = motion.create(Link);
 import { useAppConfig } from '@/lib/context/AppConfigContext';
 import {
   LayoutDashboard,
-  Percent,
+  AlertTriangle,
   UserCog,
   Users,
   Building2,
@@ -85,11 +85,12 @@ const AGENT_NAV: NavItem[] = [
 const OWNER_NAV: NavGroup[] = [
   { items: [{ href: '/owner/dashboard', label: 'dashboard', icon: <LayoutDashboard size={18} /> }] },
   {
-    section: 'sales',
+    section: 'salesAndPurchases',
     items: [
       { href: '/owner/sales', label: 'pos', icon: <ShoppingCart size={18} /> },
       { href: '/owner/sales/history', label: 'salesHistory', icon: <History size={18} /> },
       { href: '/owner/sales/returns', label: 'returns', icon: <RotateCcw size={18} /> },
+      { href: '/owner/purchases', label: 'purchases', icon: <ClipboardList size={18} /> },
     ],
   },
   {
@@ -98,9 +99,9 @@ const OWNER_NAV: NavGroup[] = [
       { href: '/owner/inventory', label: 'products', icon: <Package size={18} /> },
       { href: '/owner/categories', label: 'categories', icon: <Tags size={18} /> },
       { href: '/owner/stock', label: 'stock', icon: <Boxes size={18} /> },
-      { href: '/owner/purchases', label: 'purchases', icon: <ClipboardList size={18} /> },
       { href: '/owner/suppliers', label: 'suppliers', icon: <Truck size={18} /> },
       { href: '/owner/stock-movements', label: 'stockMovements', icon: <ArrowLeftRight size={18} /> },
+      { href: '/owner/damage', label: 'damageReports', icon: <AlertTriangle size={18} /> },
     ],
   },
   {
@@ -135,7 +136,7 @@ const OWNER_NAV: NavGroup[] = [
       { href: '/owner/reports/sales', label: 'sales', icon: <BarChart3 size={18} /> },
       { href: '/owner/reports/inventory', label: 'inventory', icon: <Boxes size={18} /> },
       { href: '/owner/reports/profit', label: 'profit', icon: <TrendingUp size={18} /> },
-      { href: '/owner/reports/discounts', label: 'discountsGiven', icon: <Percent size={18} /> },
+      { href: '/owner/reports/stock-losses', label: 'stockLosses', icon: <AlertTriangle size={18} /> },
       { href: '/owner/reports/valuation', label: 'valuation', icon: <Calculator size={18} /> },
     ],
   },
@@ -152,7 +153,7 @@ const OWNER_NAV: NavGroup[] = [
 const EMPLOYEE_NAV: NavGroup[] = [
   { items: [{ href: '/employee/dashboard', label: 'dashboard', icon: <LayoutDashboard size={18} /> }] },
   {
-    section: 'sales',
+    section: 'salesAndPurchases',
     items: [
       { href: '/employee/sales', label: 'pos', icon: <ShoppingCart size={18} />, permission: 'sales:create' },
       { href: '/employee/activity', label: 'mySales', icon: <History size={18} />, permission: 'sales:view' },

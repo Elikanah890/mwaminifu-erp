@@ -2,7 +2,7 @@ import { Router } from 'express';
 import {
   shopController, saleController, inventoryController, employeeController,
   customerController, expenseController, loanController, reportController,
-  syncController, notificationController, adminController,
+  syncController, notificationController, adminController, approvalController, damageController,
 } from '../controllers/index';
 import { authMiddleware } from '../middlewares/auth.middleware';
 import { requireRoles, requirePermission, requireAnyPermission, requireCreditCreateForCreditSale, requireShopAccess, requireEntityAccess, requireActiveSubscription, requireOwnerOnly, requireSelfOrOwner, requireBodyShopAccess, requireFeature } from '../middlewares/permission.middleware';
@@ -90,7 +90,14 @@ router.get('/sales/:id', authMiddleware, requireEntityAccess('sale'), requirePer
 router.put('/sales/:id/suspend', authMiddleware, requireEntityAccess('sale'), requirePermission('sales:create'), saleController.suspend.bind(saleController));
 router.put('/sales/:id/resume', authMiddleware, requireEntityAccess('sale'), requirePermission('sales:create'), saleController.resume.bind(saleController));
 router.put('/sales/:id/refund', authMiddleware, requireEntityAccess('sale'), requirePermission('sales:refund'), saleController.refund.bind(saleController));
+router.get('/shops/:shopId/reports/stock-losses', authMiddleware, requireShopAccess(), requirePermission('reports:sales'), reportController.stockLosses.bind(reportController));
 router.put('/sales/:id/void', authMiddleware, requireEntityAccess('sale'), requirePermission('sales:cancel'), saleController.void.bind(saleController));
+router.post('/shops/:shopId/sales/credit-request', authMiddleware, requireShopAccess(), requirePermission('sales:create'), approvalController.createCreditRequest.bind(approvalController));
+router.get('/shops/:shopId/approval-requests', authMiddleware, requireShopAccess(), approvalController.list.bind(approvalController));
+router.get('/shops/:shopId/approval-requests/:id', authMiddleware, requireShopAccess(), approvalController.get.bind(approvalController));
+router.post('/shops/:shopId/approval-requests/:id/approve', authMiddleware, requireShopAccess(), requireRoles('BUSINESS_OWNER'), approvalController.approve.bind(approvalController));
+router.post('/shops/:shopId/approval-requests/:id/reject', authMiddleware, requireShopAccess(), requireRoles('BUSINESS_OWNER'), approvalController.reject.bind(approvalController));
+router.post('/shops/:shopId/approval-requests/:id/increase-limit', authMiddleware, requireShopAccess(), requireRoles('BUSINESS_OWNER'), approvalController.increaseLimit.bind(approvalController));
 router.get('/sales/receipt/:receiptNumber', authMiddleware, requireEntityAccess('receipt'), requireAnyPermission(['sales:view', 'sales:create']), saleController.receipt.bind(saleController));
 
 // Returns & Refunds routes
@@ -110,6 +117,7 @@ router.put('/shifts/:id/close', authMiddleware, requireActiveSubscription(), req
 // Inventory routes
 router.get('/shops/:shopId/products', authMiddleware, requireShopAccess(), requireAnyPermission(['products:view', 'inventory:view', 'products:create', 'sales:create']), inventoryController.list.bind(inventoryController));
 router.get('/shops/:shopId/products/low-stock', authMiddleware, requireShopAccess(), requireAnyPermission(['products:view', 'inventory:view', 'reports:inventory']), inventoryController.lowStock.bind(inventoryController));
+router.get('/shops/:shopId/products/expiring', authMiddleware, requireShopAccess(), requireAnyPermission(['inventory:view','products:view','reports:inventory']), inventoryController.expiring.bind(inventoryController));
 router.get('/shops/:shopId/products/price-review', authMiddleware, requireShopAccess(), requireAnyPermission(['products:view', 'products:update']), inventoryController.priceReview.bind(inventoryController));
 router.get('/shops/:shopId/products/by-barcode/:barcode', authMiddleware, requireShopAccess(), requireAnyPermission(['products:view', 'inventory:view', 'sales:create']), inventoryController.byBarcode.bind(inventoryController));
 // Alias (Spec wording) — same handler as by-barcode.
@@ -124,6 +132,9 @@ router.delete('/categories/:id', authMiddleware, requireEntityAccess('category')
 router.get('/products/:id', authMiddleware, requireEntityAccess('product'), requireAnyPermission(['products:view', 'inventory:view', 'sales:create']), inventoryController.get.bind(inventoryController));
 router.put('/products/:id', authMiddleware, requireEntityAccess('product'), requireAnyPermission(['products:update', 'products:price']), inventoryController.update.bind(inventoryController));
 router.delete('/products/:id', authMiddleware, requireEntityAccess('product'), requirePermission('products:delete'), inventoryController.delete.bind(inventoryController));
+router.post('/shops/:shopId/damage-reports', authMiddleware, requireShopAccess(), requirePermission('damage:report'), damageController.report.bind(damageController));
+router.get('/shops/:shopId/damage-reports', authMiddleware, requireShopAccess(), damageController.list.bind(damageController));
+router.post('/shops/:shopId/damage-reports/:id/decide', authMiddleware, requireShopAccess(), requireRoles('BUSINESS_OWNER'), damageController.decide.bind(damageController));
 router.post('/products/:id/adjust-stock', authMiddleware, requireEntityAccess('product'), requirePermission('inventory:adjust'), validate(adjustStockSchema), inventoryController.adjustStock.bind(inventoryController));
 router.get('/products/:id/stock-history', authMiddleware, requireEntityAccess('product'), requirePermission('inventory:view'), inventoryController.stockHistory.bind(inventoryController));
 router.post('/shops/:shopId/products/import', authMiddleware, requireShopAccess(), requireRoles('BUSINESS_OWNER'), validate(importProductsSchema), inventoryController.importProducts.bind(inventoryController));
@@ -222,7 +233,7 @@ router.delete('/expenses/:id', authMiddleware, requireEntityAccess('expense'), r
 router.put('/expenses/:id/approve', authMiddleware, requireEntityAccess('expense'), requirePermission('expenses:approve'), expenseController.approve.bind(expenseController));
 router.put('/expenses/:id/reject', authMiddleware, requireEntityAccess('expense'), requirePermission('expenses:approve'), expenseController.reject.bind(expenseController));
 router.get('/shops/:shopId/expense-categories', authMiddleware, requireShopAccess(), requireAnyPermission(['expenses:create', 'expenses:read', 'expenses:approve']), expenseController.listCategories.bind(expenseController));
-router.post('/shops/:shopId/expense-categories', authMiddleware, requireShopAccess(), requirePermission('expenses:create'), validate(createExpenseCategorySchema), expenseController.createCategory.bind(expenseController));
+router.post('/shops/:shopId/expense-categories', authMiddleware, requireShopAccess(), requireOwnerOnly(), validate(createExpenseCategorySchema), expenseController.createCategory.bind(expenseController));
 
 // Loan routes
 router.get('/shops/:shopId/loans', authMiddleware, requireShopAccess(), requirePermission('loans:read'), loanController.list.bind(loanController));
@@ -250,7 +261,6 @@ router.get('/shops/:shopId/reports/sales', authMiddleware, requireShopAccess(), 
 router.get('/shops/:shopId/reports/inventory', authMiddleware, requireShopAccess(), requirePermission('reports:inventory'), reportController.inventory.bind(reportController));
 router.get('/shops/:shopId/reports/profit', authMiddleware, requireShopAccess(), requireOwnerOnly(), reportController.profit.bind(reportController));
 router.get('/shops/:shopId/reports/expenses', authMiddleware, requireShopAccess(), requireOwnerOnly(), reportController.expenses.bind(reportController));
-router.get('/shops/:shopId/reports/discounts', authMiddleware, requireShopAccess(), requirePermission('reports:sales'), reportController.discounts.bind(reportController));
 router.get('/shops/:shopId/reports/credit', authMiddleware, requireShopAccess(), requirePermission('reports:credit'), reportController.credit.bind(reportController));
 router.get('/shops/:shopId/reports/loans', authMiddleware, requireShopAccess(), requirePermission('reports:loans'), reportController.loans.bind(reportController));
 router.get('/shops/:shopId/reports/cashflow', authMiddleware, requireShopAccess(), requireOwnerOnly(), reportController.cashFlow.bind(reportController));

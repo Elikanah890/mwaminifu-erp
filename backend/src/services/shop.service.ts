@@ -1,17 +1,14 @@
 import prisma from '../config/database';
 import { financialsService } from './financials.service';
 import { settingsService } from './settings.service';
+import { businessDateStart, eatDateKey, resolveReportRange } from '../utils/report-period';
 
 function startOfDay(d: Date): Date {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
+  return businessDateStart(eatDateKey(d)) ?? new Date(d);
 }
 
 function addDays(d: Date, n: number): Date {
-  const x = new Date(d);
-  x.setDate(x.getDate() + n);
-  return x;
+  return new Date(startOfDay(d).getTime() + n * DAY_MS);
 }
 
 function pctChange(current: number, previous: number): number | null {
@@ -36,8 +33,8 @@ function buildTrendBuckets(range: string, from?: string, to?: string): TrendBuck
   if (range === 'today') {
     const start = startOfDay(now);
     for (let h = 0; h < 24; h++) {
-      const s = new Date(start); s.setHours(h);
-      const e = new Date(start); e.setHours(h + 1);
+      const s = new Date(start.getTime() + h * 60 * 60 * 1000);
+      const e = new Date(s.getTime() + 60 * 60 * 1000);
       buckets.push({ start: s, end: e, label: `${String(h).padStart(2, '0')}:00` });
     }
     return buckets;
@@ -212,7 +209,7 @@ export class ShopService {
     const weekAgo = addDays(today, -6);
     const twoWeeksAgo = addDays(today, -14);
     const sevenDaysFromNow = addDays(today, 7);
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const monthStart = resolveReportRange('month').from;
     const range = opts.range || '7d';
 
     const [
@@ -428,6 +425,10 @@ export class ShopService {
       topCustomerId ? prisma.customer.findUnique({ where: { id: topCustomerId }, select: { name: true } }) : null,
       bestProductId ? prisma.product.findUnique({ where: { id: bestProductId }, select: { name: true } }) : null,
     ]);
+    const monthStockLoss = await prisma.damageReport.aggregate({
+      where: { shopId, status: 'APPROVED', decidedAt: { gte: monthStart } },
+      _sum: { lossAmount: true },
+    });
     const monthGlance = {
       sales: monthRevenue,
       profit: monthRevenue - monthCogs - monthExpenses,
@@ -486,15 +487,14 @@ export class ShopService {
       valuationTrend,
       comparisons,
       monthGlance,
+      monthStockLoss: monthStockLoss._sum.lossAmount || 0,
       range,
     };
   }
 
   async getEmployeeDashboard(userId: string, shopId: string) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
+    const today = startOfDay(new Date());
+    const tomorrow = addDays(today, 1);
 
     const [activeShift, todaySales, totalItemsAgg] = await Promise.all([
       prisma.shift.findFirst({

@@ -201,6 +201,9 @@ export class InventoryService {
     maxDiscountPercent?: number;
     maxDiscountType?: string;
     maxDiscountValue?: number;
+    hasExpiry?: boolean;
+    expiryDate?: string;
+    expiryWarnDays?: number;
     reorderLevel?: number;
     stockQuantity?: number;
     unit?: string;
@@ -251,7 +254,7 @@ export class InventoryService {
       }
     }
 
-    const baseStock = data.baseUnitStock ?? data.stockQuantity ?? 0;
+    const baseStock = opts.isOwner ? (data.baseUnitStock ?? data.stockQuantity ?? 0) : 0;
     const baseUnitName = data.baseUnitName || data.unit || 'piece';
 
     try {
@@ -280,6 +283,9 @@ export class InventoryService {
             maxDiscountPercent: discountType === 'PERCENT' ? discountValue : 0,
             maxDiscountType: discountType,
             maxDiscountValue: discountValue,
+            hasExpiry: Boolean(data.hasExpiry),
+            expiryDate: data.expiryDate ? new Date(data.expiryDate) : null,
+            expiryWarnDays: Math.max(0, Number(data.expiryWarnDays) || 30),
             reorderLevel: data.reorderLevel || 10,
             stockQuantity: baseStock,
             unit: data.unit || baseUnitName,
@@ -369,6 +375,9 @@ export class InventoryService {
     maxDiscountPercent?: number;
     maxDiscountType?: string;
     maxDiscountValue?: number;
+    hasExpiry?: boolean;
+    expiryDate?: string;
+    expiryWarnDays?: number;
     reorderLevel?: number;
     stockQuantity?: number;
     unit?: string;
@@ -438,7 +447,7 @@ export class InventoryService {
     const {
       priceOverride, unitConfigs, baseUnitStock, baseUnitName,
       name, sku, categoryId, supplier, supplierId, brand, description, taxRate, status,
-      costPrice, sellingPrice, minPrice, maxPrice, maxDiscountPercent, maxDiscountType, maxDiscountValue, reorderLevel, stockQuantity, unit,
+      costPrice, sellingPrice, minPrice, maxPrice, maxDiscountPercent, maxDiscountType, maxDiscountValue, hasExpiry, expiryDate, expiryWarnDays, reorderLevel, stockQuantity, unit,
       unitConversion, images, barcode, isActive,
     } = data;
     // Whitelist editable fields. Unknown/privileged keys (shopId, needsPriceReview,
@@ -447,6 +456,9 @@ export class InventoryService {
       name, sku, categoryId, supplier, supplierId, brand, description, taxRate, status,
       costPrice, sellingPrice, minPrice, maxPrice, reorderLevel, stockQuantity, unit,
       unitConversion, images, barcode, isActive,
+      ...(hasExpiry !== undefined ? { hasExpiry: Boolean(hasExpiry) } : {}),
+      ...(expiryDate !== undefined ? { expiryDate: expiryDate ? new Date(expiryDate) : null } : {}),
+      ...(expiryWarnDays !== undefined ? { expiryWarnDays: Math.max(0, Number(expiryWarnDays) || 30) } : {}),
       ...(discountProvided
         ? {
             maxDiscountPercent: discountType === 'PERCENT' ? discountValue : 0,
@@ -495,10 +507,8 @@ export class InventoryService {
 
     const updateData: Prisma.ProductUncheckedUpdateInput = { ...rest, needsPriceReview };
     if (baseUnitName !== undefined) updateData.baseUnitName = baseUnitName;
-    if (baseUnitStock !== undefined) {
-      updateData.baseUnitStock = baseUnitStock;
-      updateData.stockQuantity = baseUnitStock;
-    }
+    // Stock is never edited from the product form. It moves only through
+    // purchases, opening stock, or an approved stock adjustment.
 
     const updated = await prisma.$transaction(async (tx) => {
       const row = await tx.product.update({ where: { id: productId }, data: updateData });
@@ -548,6 +558,31 @@ export class InventoryService {
     });
   }
 
+
+  async expiringProducts(shopId: string) {
+    const products = await prisma.product.findMany({
+      where: { shopId, isActive: true, hasExpiry: true, expiryDate: { not: null } },
+      select: { id: true, name: true, stockQuantity: true, expiryDate: true, expiryWarnDays: true, costPrice: true },
+      orderBy: { expiryDate: 'asc' },
+    });
+    const now = Date.now();
+    return products
+      .map((product) => {
+        const expiry = new Date(product.expiryDate as Date).getTime();
+        const daysLeft = Math.ceil((expiry - now) / (24 * 60 * 60 * 1000));
+        return {
+          id: product.id,
+          name: product.name,
+          stock: product.stockQuantity,
+          expiryDate: product.expiryDate,
+          warnDays: product.expiryWarnDays,
+          daysLeft,
+          expired: daysLeft < 0,
+          lossValue: Math.round(Math.max(0, product.stockQuantity) * (product.costPrice || 0) * 100) / 100,
+        };
+      })
+      .filter((product) => product.expired || product.daysLeft <= product.warnDays);
+  }
   async adjustStock(productId: string, shopId: string, userId: string, data: { clientId?: string; quantityChange: number; reason: string; unitConfigId?: string; baseUnits?: number }) {
     const result = await prisma.$transaction(async (tx) => {
       if (data.clientId) {

@@ -30,6 +30,7 @@ export default function ExpenseCategorySelect({
   disabled?: boolean;
 }) {
   const { t, locale } = useI18n();
+  const isOwner = apiClient.getUser()?.role === 'BUSINESS_OWNER';
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [nameEn, setNameEn] = useState('');
@@ -75,17 +76,19 @@ export default function ExpenseCategorySelect({
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          disabled={disabled || !shopId}
-          className="btn-outline inline-flex items-center justify-center gap-1.5 text-sm shrink-0"
-        >
-          {open ? <X size={14} /> : <Plus size={14} />} {t('addCategory')}
-        </button>
+        {isOwner && (
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            disabled={disabled || !shopId}
+            className="btn-outline inline-flex items-center justify-center gap-1.5 text-sm shrink-0"
+          >
+            {open ? <X size={14} /> : <Plus size={14} />} {t('addCategory')}
+          </button>
+        )}
       </div>
 
-      {open && (
+      {isOwner && open && (
         <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>

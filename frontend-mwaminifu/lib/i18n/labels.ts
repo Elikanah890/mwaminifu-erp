@@ -342,3 +342,45 @@ export function stockReasonLabel(
       return text || '-';
   }
 }
+
+
+const AUDIT_ENTITY_KEYS: Record<string, string> = {
+  Sale: 'sales',
+  Refund: 'returns',
+  Expense: 'expenses',
+  ExpenseCategory: 'category',
+  Customer: 'customer',
+  Purchase: 'purchases',
+  Product: 'products',
+  StockAdjustment: 'stock',
+  StockMovement: 'stockMovements',
+  Loan: 'loans',
+  LoanRepayment: 'loans',
+  Supplier: 'suppliers',
+  CreditPayment: 'payment',
+  User: 'employees',
+};
+
+export function auditEntityLabel(t: Translator, value?: string | null): string {
+  if (!value) return '-';
+  return t(AUDIT_ENTITY_KEYS[value] ?? value);
+}
+
+
+const PRODUCT_CATEGORY_SW: Record<string, string> = {
+  Agriculture: 'Kilimo',
+  Cosmetics: 'Vipodozi',
+  Drinks: 'Vinywaji',
+  Food: 'Vyakula',
+  Grocery: 'Mahitaji ya nyumbani',
+  Hardware: 'Vifaa vya ujenzi',
+  Pharmacy: 'Dawa',
+  Stationery: 'Vifaa vya ofisi',
+  Electronics: 'Elektroniki',
+};
+
+export function productCategoryLabel(locale: string, value?: string | null): string {
+  if (!value) return '-';
+  if (locale !== 'sw') return value;
+  return PRODUCT_CATEGORY_SW[value] ?? value;
+}

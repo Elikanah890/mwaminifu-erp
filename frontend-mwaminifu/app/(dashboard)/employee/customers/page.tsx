@@ -72,6 +72,17 @@ export default function EmployeeCustomersPage() {
     }
   };
 
+  const recordPayment = async (customer: Customer) => {
+    const raw = window.prompt(`${t('recordPayment')} — ${customer.name}`);
+    const amount = Number(raw);
+    if (!amount || amount <= 0) return;
+    try {
+      await apiClient.post(`/customers/${customer.id}/credit-payment`, { amount, method: 'cash' });
+      toast(t('paymentRecorded'), 'success');
+      setRefreshKey((v) => v + 1);
+    } catch (err) { toast(errorMessage(err), 'error'); }
+  };
+
   return (
     <PageWrapper
       title={t('customers')}
@@ -106,7 +117,8 @@ export default function EmployeeCustomersPage() {
                   <th className="px-4 py-3 font-semibold">{t('name')}</th>
                   <th className="px-4 py-3 font-semibold">{t('phone')}</th>
                   <th className="px-4 py-3 font-semibold">{t('email')}</th>
-                  <th className="px-4 py-3 text-right font-semibold">{t('debt')}</th>
+                  {can('credit:read') && <th className="px-4 py-3 text-right font-semibold">{t('debt')}</th>}
+                  <th className="px-4 py-3 text-right font-semibold">{t('actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -115,7 +127,8 @@ export default function EmployeeCustomersPage() {
                     <td className="px-4 py-3 font-medium text-foreground">{c.name}</td>
                     <td className="px-4 py-3 text-muted-foreground">{c.phone ?? '-'}</td>
                     <td className="px-4 py-3 text-muted-foreground">{c.email ?? '-'}</td>
-                    <td className="px-4 py-3 text-right font-semibold">{formatCurrency(c.outstandingBalance)}</td>
+                    {can('credit:read') && <td className="px-4 py-3 text-right font-semibold">{formatCurrency(c.outstandingBalance)}</td>}
+                    <td className="px-4 py-3 text-right">{can('credit:collect') && c.outstandingBalance > 0 && <button onClick={() => recordPayment(c)} className="text-xs font-medium text-secondary hover:underline">{t('recordPayment')}</button>}</td>
                   </tr>
                 ))}
               </tbody>

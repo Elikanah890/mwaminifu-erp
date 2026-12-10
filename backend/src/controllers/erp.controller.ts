@@ -68,7 +68,7 @@ export class PurchaseController {
 
   async create(req: Request, res: Response, next: NextFunction) {
     try {
-      const purchase = await purchaseService.createPurchase(req.params.shopId, req.user!.userId, req.body);
+      const purchase = await purchaseService.createUnifiedPurchase(req.params.shopId, req.user!.userId, req.body, req.user!.role);
       res.status(201).json({ success: true, data: purchase, message: 'Purchase created', timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }

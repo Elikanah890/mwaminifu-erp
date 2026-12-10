@@ -7,6 +7,8 @@ import { customerService } from '../services/customer.service';
 import { expenseService } from '../services/expense.service';
 import { loanService } from '../services/loan.service';
 import { reportService } from '../services/report.service';
+import { approvalService } from '../services/approval.service';
+import { damageService } from '../services/damage.service';
 import { isReportPeriod } from '../utils/report-period';
 import type { ReportPeriod } from '../utils/report-period';
 import { reportExportService } from '../services/report-export.service';
@@ -237,9 +239,22 @@ export class InventoryController {
     } catch (error) { next(error); }
   }
 
+  async expiring(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await inventoryService.expiringProducts(req.params.shopId);
+      res.json({ success: true, data, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
   async adjustStock(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await inventoryService.adjustStock(req.params.id, req.resolvedShopId || '', req.user!.userId, req.body);
+      const shopId = req.resolvedShopId || '';
+      if (req.user!.role !== 'BUSINESS_OWNER') {
+        const request = await approvalService.createStockAdjustmentRequest(shopId, req.user!.userId, { ...req.body, productId: req.params.id });
+        res.status(202).json({ success: true, data: request, message: 'Stock adjustment request submitted', timestamp: new Date().toISOString() });
+        return;
+      }
+      const result = await inventoryService.adjustStock(req.params.id, shopId, req.user!.userId, req.body);
       res.json({ success: true, data: result, message: 'Stock adjusted', timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
@@ -467,7 +482,7 @@ export class ExpenseController {
 
   async create(req: Request, res: Response, next: NextFunction) {
     try {
-      const expense = await expenseService.createExpense(req.params.shopId, req.user!.userId, req.body);
+      const expense = await expenseService.createExpense(req.params.shopId, req.user!.userId, req.body, req.user!.role);
       res.status(201).json({ success: true, data: expense, message: 'Expense recorded', timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
@@ -567,6 +582,140 @@ export class LoanController {
   }
 }
 
+export class ApprovalController {
+  async createCreditRequest(req: Request, res: Response, next: NextFunction) {
+    try {
+      const request = await approvalService.createCreditRequest(req.params.shopId, req.user!.userId, req.body || {});
+      res.status(201).json({ success: true, data: request, message: 'Credit request submitted', timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
+  async list(req: Request, res: Response, next: NextFunction) {
+    try {
+      const requests = await approvalService.list(
+        req.params.shopId,
+        req.user!.userId,
+        req.user!.role,
+        typeof req.query.status === 'string' ? req.query.status : undefined
+      );
+      res.json({ success: true, data: requests, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
+  async get(req: Request, res: Response, next: NextFunction) {
+    try {
+      const request = await approvalService.get(req.params.shopId, req.params.id);
+      res.json({ success: true, data: request, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
+  private async executeApproval(req: Request, request: Awaited<ReturnType<typeof approvalService.get>>) {
+    const payload = request.payload as Record<string, unknown>;
+    if (request.type === 'STOCK_ADJUSTMENT') {
+      const result = await inventoryService.adjustStock(
+        String(payload.productId),
+        request.shopId,
+        req.user!.userId,
+        {
+          quantityChange: Number(payload.quantityChange),
+          reason: String(payload.reason || 'Stock adjustment'),
+          unitConfigId: payload.unitConfigId ? String(payload.unitConfigId) : undefined,
+          baseUnits: payload.baseUnits ? Number(payload.baseUnits) : undefined,
+        }
+      );
+      await approvalService.revalidatePendingCreditSales(request.shopId);
+      return result;
+    }
+    const items = Array.isArray(payload.items) ? (payload.items as Array<Record<string, unknown>>) : [];
+    try {
+      const sale = await saleService.createSale(
+        request.shopId,
+        request.requestedBy,
+        {
+          customerId: String(payload.customerId),
+          items: items.map((item) => ({
+            productId: String(item.productId),
+            quantity: Number(item.quantity),
+            unitPrice: Number(item.unitPrice),
+            unit: item.unitName ? String(item.unitName) : undefined,
+            unitName: item.unitName ? String(item.unitName) : undefined,
+            unitConfigId: item.unitConfigId ? String(item.unitConfigId) : undefined,
+            baseUnitsPerConfig: item.baseUnitsPerConfig ? Number(item.baseUnitsPerConfig) : undefined,
+          })),
+          payments: (payload.payments as Array<{ method: string; amount: number }>) || [],
+          discount: Number(payload.discount || 0),
+          tax: Number(payload.tax || 0),
+        },
+        {
+          actorRole: 'BUSINESS_OWNER',
+          creditLimitOverride: true,
+          allowDiscountOverride: true,
+          allowBelowCostOverride: false,
+          skipApprovalRevalidation: true,
+        }
+      );
+      return sale;
+    } catch (error) {
+      const message = (error as { message?: string })?.message || '';
+      if (message.toLowerCase().includes('insufficient stock') || (error as { code?: string })?.code === 'BUSINESS_RULE_VIOLATION') {
+        await approvalService.autoReject(
+          request.id,
+          'Mauzo yamesitishwa kwa sababu stock imepungua kabla ya idhini. Tafadhali anzisha mauzo mapya kulingana na stock iliyobaki.'
+        );
+      }
+      throw error;
+    }
+  }
+
+  async approve(req: Request, res: Response, next: NextFunction) {
+    try {
+      const request = await approvalService.get(req.params.shopId, req.params.id);
+      if (request.status !== 'PENDING') {
+        throw { status: 422, code: 'BUSINESS_RULE_VIOLATION', message: 'This request is no longer pending' };
+      }
+      const result = await this.executeApproval(req, request);
+      const resultId = (result as { id?: string })?.id || request.id;
+      const updated = await approvalService.markApproved(req.params.shopId, request.id, req.user!.userId, resultId);
+      res.json({ success: true, data: { request: updated, result }, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
+  async reject(req: Request, res: Response, next: NextFunction) {
+    try {
+      const updated = await approvalService.reject(req.params.shopId, req.params.id, req.user!.userId, req.body?.note);
+      res.json({ success: true, data: updated, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
+  async increaseLimit(req: Request, res: Response, next: NextFunction) {
+    try {
+      const limit = Number(req.body?.limit);
+      const { request } = await approvalService.setCustomerCreditLimit(req.params.shopId, req.params.id, req.user!.userId, limit);
+      const result = await this.executeApproval(req, request);
+      const resultId = (result as { id?: string })?.id || request.id;
+      const updated = await approvalService.markApproved(req.params.shopId, request.id, req.user!.userId, resultId);
+      res.json({ success: true, data: { request: updated, result }, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+}
+
+export class DamageController {
+  async report(req: Request, res: Response, next: NextFunction) {
+    try {
+      const report = await damageService.report(req.params.shopId, req.user!.userId, req.body, req.user!.role);
+      res.status(201).json({ success: true, data: report, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async list(req: Request, res: Response, next: NextFunction) {
+    try { res.json({ success: true, data: await damageService.list(req.params.shopId, req.query.status as string | undefined), timestamp: new Date().toISOString() }); }
+    catch (error) { next(error); }
+  }
+  async decide(req: Request, res: Response, next: NextFunction) {
+    try { res.json({ success: true, data: await damageService.decide(req.params.shopId, req.params.id, req.user!.userId, req.body), timestamp: new Date().toISOString() }); }
+    catch (error) { next(error); }
+  }
+}
+
 export class ReportController {
   async sales(req: Request, res: Response, next: NextFunction) {
     try {
@@ -596,9 +745,9 @@ export class ReportController {
     } catch (error) { next(error); }
   }
 
-  async discounts(req: Request, res: Response, next: NextFunction) {
+  async stockLosses(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await reportService.discountsReport(req.params.shopId, (req.query.period as ReportPeriod) || 'month', req.query.from as string, req.query.to as string);
+      const data = await reportService.stockLossesReport(req.params.shopId, (req.query.period as ReportPeriod) || 'month', req.query.from as string, req.query.to as string);
       res.json({ success: true, data, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
@@ -763,6 +912,8 @@ export const customerController = new CustomerController();
 export const expenseController = new ExpenseController();
 export const loanController = new LoanController();
 export const reportController = new ReportController();
+export const approvalController = new ApprovalController();
+export const damageController = new DamageController();
 export const syncController = new SyncController();
 export const notificationController = new NotificationController();
 export { adminController };

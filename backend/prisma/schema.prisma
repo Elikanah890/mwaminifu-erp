@@ -290,6 +290,9 @@ model Product {
   isActive        Boolean   @default(true)
   isService       Boolean   @default(false)
   needsPriceReview Boolean  @default(false)
+  hasExpiry       Boolean  @default(false)
+  expiryDate      DateTime?
+  expiryWarnDays  Int      @default(30)
   saleItems       SaleItem[]
   stockAdjustments StockAdjustment[]
   unitConfigs     ProductUnitConfig[]
@@ -897,12 +900,19 @@ model Purchase {
   createdBy     String?
   receivedAt    DateTime?
   notes         String?
+  type          String    @default("STOCK")
+  description   String?
+  paymentMethod String?
+  paymentReference String?
+  paidAt        DateTime?
+  expenseId     String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   deletedAt     DateTime?
 
   @@index([shopId])
   @@index([supplierId])
+  @@index([type])
   returns       SupplierReturn[]
 
   @@index([status])
@@ -1048,4 +1058,73 @@ model Payout {
   completedAt  DateTime?
 
   @@index([agentId])
+}
+
+model ApprovalRequest {
+  id            String    @id @default(cuid())
+  shopId        String
+  type          String
+  status        String    @default("PENDING")
+  requestedBy   String
+  decidedBy     String?
+  payload       Json      @default("{}")
+  resultEntityId String?
+  note          String?
+  createdAt     DateTime  @default(now())
+  decidedAt     DateTime?
+
+  @@index([shopId, status])
+  @@index([requestedBy])
+  @@index([type])
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+
+model BusinessAsset {
+  id         String   @id @default(cuid())
+  shopId     String
+  purchaseId String?
+  supplierId String?
+  name       String
+  amount     Float    @default(0)
+  acquiredAt DateTime @default(now())
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  @@index([shopId])
+  @@index([purchaseId])
+}
+
+
+model DamageReport {
+  id          String   @id @default(cuid())
+  shopId      String
+  productId   String
+  productName String
+  quantity    Float
+  damageType  String
+  notes       String?
+  imageUrl    String?
+  status      String   @default("PENDING")
+  decision    String?
+  damagedPrice Float?
+  lossAmount  Float    @default(0)
+  reportedBy  String
+  decidedBy   String?
+  createdAt   DateTime @default(now())
+  decidedAt   DateTime?
+
+  @@index([shopId, status])
+  @@index([productId])
 }

@@ -246,98 +246,15 @@ export class ReportService {
     return { data: breakdown };
   }
 
-  async discountsReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
+  async stockLossesReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
     const { fromDate, toDate } = this.getDateRange(period, from, to);
-    const items = await prisma.saleItem.findMany({
-      where: {
-        sale: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } },
-      },
-      select: {
-        quantity: true,
-        unitPrice: true,
-        originalUnitPrice: true,
-        discount: true,
-        total: true,
-        unitName: true,
-        product: { select: { name: true } },
-        sale: {
-          select: {
-            id: true,
-            receiptNumber: true,
-            saleDate: true,
-            discount: true,
-            user: { select: { name: true } },
-            customer: { select: { name: true } },
-          },
-        },
-      },
-      orderBy: { sale: { saleDate: 'desc' } },
-      take: 5000,
+    const rows = await prisma.damageReport.findMany({
+      where: { shopId, status: 'APPROVED', createdAt: { gte: fromDate, lte: toDate } },
+      orderBy: { createdAt: 'desc' },
+      take: 1000,
     });
-
-    const rows = items
-      .map((item) => {
-        const original = item.originalUnitPrice ?? item.unitPrice;
-        const priceDiscount = Math.max(0, (original - item.unitPrice) * item.quantity);
-        const discountAmount = Math.round((priceDiscount + (item.discount || 0)) * 100) / 100;
-        return {
-          id: `${item.sale.id}:${item.product.name}:${item.unitPrice}:${item.quantity}`,
-          date: item.sale.saleDate,
-          receiptNumber: item.sale.receiptNumber,
-          cashier: item.sale.user?.name ?? null,
-          customer: item.sale.customer?.name ?? null,
-          product: item.product.name,
-          quantity: item.quantity,
-          unitName: item.unitName,
-          originalUnitPrice: original,
-          finalUnitPrice: item.unitPrice,
-          discountAmount,
-          total: item.total,
-          saleDiscount: item.sale.discount,
-        };
-      })
-      .filter((row) => row.discountAmount > 0.005);
-
-    const globalDiscountSales = new Map<string, {
-      date: Date;
-      receiptNumber: string | null;
-      cashier: string | null;
-      customer: string | null;
-      discount: number;
-    }>();
-    for (const item of items) {
-      if ((item.sale.discount || 0) > 0.005 && !globalDiscountSales.has(item.sale.id)) {
-        globalDiscountSales.set(item.sale.id, {
-          date: item.sale.saleDate,
-          receiptNumber: item.sale.receiptNumber,
-          cashier: item.sale.user?.name ?? null,
-          customer: item.sale.customer?.name ?? null,
-          discount: item.sale.discount,
-        });
-      }
-    }
-    const globalRows = Array.from(globalDiscountSales.values()).map((sale, index) => ({
-      id: `sale-discount:${index}:${sale.receiptNumber ?? sale.date.toISOString()}`,
-      date: sale.date,
-      receiptNumber: sale.receiptNumber,
-      cashier: sale.cashier,
-      customer: sale.customer,
-      product: 'Punguzo la mauzo yote',
-      quantity: 1,
-      unitName: null,
-      originalUnitPrice: 0,
-      finalUnitPrice: 0,
-      discountAmount: sale.discount,
-      total: 0,
-      saleDiscount: sale.discount,
-    }));
-
-    const allRows = [...rows, ...globalRows].sort((a, b) => b.date.getTime() - a.date.getTime());
-    const totalDiscount = Math.round(allRows.reduce((sum, row) => sum + row.discountAmount, 0) * 100) / 100;
-    return {
-      rows: allRows,
-      summary: { totalDiscount, transactions: allRows.length },
-    };
+    const totalLoss = Math.round(rows.reduce((sum, r) => sum + (r.lossAmount || 0), 0) * 100) / 100;
+    return { rows, summary: { totalLoss, count: rows.length } };
   }
 
   private getDateRange(period: ReportPeriod, from?: string, to?: string) {

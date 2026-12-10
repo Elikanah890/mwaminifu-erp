@@ -34,6 +34,7 @@ type CartItem = {
   product: Product;
   quantity: number;
   unitPrice: number;
+  originalUnitPrice: number;
   unitName: string;
   baseUnits: number;
   unitConfigId?: string;
@@ -189,6 +190,10 @@ export default function PosScreen({ shopId }: { shopId: string }) {
   const [belowCostOpen, setBelowCostOpen] = useState(false);
   const [belowCostLoss, setBelowCostLoss] = useState(0);
   const allowBelowCostRef = useRef(false);
+  const ownerCreditOverrideRef = useRef(false);
+  const [creditExceededOpen, setCreditExceededOpen] = useState(false);
+  const [creditExceededContext, setCreditExceededContext] = useState<{ customerId: string; name: string; limit: number; debt: number; creditAmount: number } | null>(null);
+  const [sendingRequest, setSendingRequest] = useState(false);
   const [pickerProduct, setPickerProduct] = useState<Product | null>(null);
   const [pickerUnitId, setPickerUnitId] = useState<string>('');
 
@@ -237,7 +242,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
           const lineCap =
             type === 'AMOUNT'
               ? value * i.quantity
-              : i.unitPrice * i.quantity * (value / 100);
+              : i.originalUnitPrice * i.quantity * (value / 100);
           return sum + lineCap;
         }, 0) * 100
       ) / 100,
@@ -272,6 +277,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
           product,
           quantity: 1,
           unitPrice: unit.price,
+          originalUnitPrice: unit.price,
           unitName: unit.unitName,
           baseUnits: unit.baseUnits,
           unitConfigId: unit.unitConfigId,
@@ -392,6 +398,13 @@ export default function PosScreen({ shopId }: { shopId: string }) {
 
   const unitCostOf = (item: CartItem) => (item.product.costPrice || 0) * (item.baseUnits || 1);
   const isBelowCostLine = (item: CartItem) => unitCostOf(item) > 0 && item.unitPrice + 0.005 < unitCostOf(item);
+  const discountRatio = totals.subtotal > 0 ? discount / totals.subtotal : 0;
+  const effectiveUnitAfterDiscount = (item: CartItem) => item.unitPrice * (1 - discountRatio);
+  const isDiscountBelowCostLine = (item: CartItem) => {
+    const cost = unitCostOf(item);
+    return cost > 0 && item.unitPrice + 0.005 >= cost && effectiveUnitAfterDiscount(item) + 0.005 < cost;
+  };
+  const discountBelowCostItem = cart.find(isDiscountBelowCostLine);
 
   const saveCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -501,15 +514,14 @@ export default function PosScreen({ shopId }: { shopId: string }) {
         setCreditLimitOpen(true);
         return;
       } else if (customer && debt + creditAmount > limit + 0.005) {
-        const warning = t('creditLimitWarning')
-          .replace('{limit}', formatCurrency(limit))
-          .replace('{debt}', formatCurrency(debt));
-        if (!can('credit:writeoff')) {
-          toast(warning, 'error');
+        if (ownerCreditOverrideRef.current) {
+          ownerCreditOverrideRef.current = false;
+          overrideCreditLimit = true;
+        } else {
+          setCreditExceededContext({ customerId, name: customer.name, limit, debt, creditAmount });
+          setCreditExceededOpen(true);
           return;
         }
-        if (!window.confirm(`${warning}\n\n${t('overrideCreditConfirm')}`)) return;
-        overrideCreditLimit = true;
       }
     }
 
@@ -524,14 +536,21 @@ export default function PosScreen({ shopId }: { shopId: string }) {
 
     let allowBelowCostOverride = allowBelowCostRef.current;
     allowBelowCostRef.current = false;
-    const belowCostItems = cart.filter(isBelowCostLine);
+    const ratio = totals.subtotal > 0 ? discount / totals.subtotal : 0;
+    const finalUnit = (item: CartItem) => item.unitPrice * (1 - ratio);
+    const belowCostItems = cart.filter((item) => unitCostOf(item) > 0 && finalUnit(item) + 0.005 < unitCostOf(item));
     if (belowCostItems.length > 0 && !allowBelowCostOverride) {
       if (!isOwner) {
-        toast(t('cannotSellBelowCost'), 'error');
+        const discountOnly = belowCostItems.every((item) => item.unitPrice + 0.005 >= unitCostOf(item));
+        if (discountOnly) {
+          toast(t('discountBelowCostWarning').replace('{price}', formatCurrency(finalUnit(belowCostItems[0]))), 'error');
+        } else {
+          toast(t('cannotSellBelowCost'), 'error');
+        }
         return;
       }
       const loss = belowCostItems.reduce(
-        (sum, item) => sum + (unitCostOf(item) - item.unitPrice) * item.quantity,
+        (sum, item) => sum + (unitCostOf(item) - finalUnit(item)) * item.quantity,
         0
       );
       setBelowCostLoss(Math.round(loss * 100) / 100);
@@ -613,6 +632,40 @@ export default function PosScreen({ shopId }: { shopId: string }) {
       toast(errorMessage(err), 'error');
     } finally {
       setSavingLimit(false);
+    }
+  };
+
+  const sendCreditRequest = async () => {
+    if (!creditExceededContext) return;
+    setSendingRequest(true);
+    try {
+      const effectivePayments = payments.length > 0 ? payments : [{ method: payMethod, amount: Number(payAmount) || totals.total }];
+      await apiClient.post(`/shops/${shopId}/sales/credit-request`, {
+        customerId: creditExceededContext.customerId,
+        items: cart.map((i) => ({
+          productId: i.product.id,
+          name: i.product.name,
+          quantity: i.quantity,
+          unitPrice: i.unitPrice,
+          unitName: i.unitName,
+          unitConfigId: i.unitConfigId,
+          baseUnitsPerConfig: i.baseUnits,
+        })),
+        discount: discount || undefined,
+        payments: effectivePayments,
+      });
+      toast(t('creditRequestSent'), 'success');
+      setCreditExceededOpen(false);
+      setCreditExceededContext(null);
+      setCart([]);
+      setPayments([]);
+      setDiscount(0);
+      setCustomerId('');
+      setQuickView(null);
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setSendingRequest(false);
     }
   };
 
@@ -734,7 +787,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-foreground truncate">{item.product.name}</p>
-                      <p className="text-xs text-subtle-foreground">{item.unitName} × {item.quantity} · {formatCurrency(item.unitPrice)}</p>
+                      <p className="text-xs text-subtle-foreground">{formatUnitName(item.unitName, item.quantity)} × {item.quantity} · {formatCurrency(item.unitPrice)}</p>
                       {isBelowCostLine(item) && <p className="text-[11px] font-semibold text-danger">{t('belowCostBadge')} · {formatCurrency(unitCostOf(item))}</p>}
                     </div>
                     <div className="flex items-center gap-1">
@@ -891,6 +944,11 @@ export default function PosScreen({ shopId }: { shopId: string }) {
                 className="max-w-[120px] px-2 py-1.5 border border-border-strong rounded-md text-sm text-right"
               />
               <p className="mt-1 text-[11px] text-subtle-foreground">{t('maxDiscountForSale')}: {formatCurrency(maxDiscountAllowed)}</p>
+              {discountBelowCostItem && (
+                <p className="mt-1 text-[11px] font-semibold text-danger">
+                  {t('discountBelowCostWarning').replace('{price}', formatCurrency(effectiveUnitAfterDiscount(discountBelowCostItem)))}
+                </p>
+              )}
             </div>
           </div>
 
@@ -1004,6 +1062,58 @@ export default function PosScreen({ shopId }: { shopId: string }) {
               <button onClick={confirmPicker} className="btn-navy flex-1">{t('addToCart')}</button>
               <button onClick={() => setPickerProduct(null)} className="btn-outline flex-1">{t('cancel')}</button>
             </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={creditExceededOpen} title={isOwner ? t('creditExceedsOwnerTitle') : t('requestOwnerApproval')} onClose={() => setCreditExceededOpen(false)}>
+        {creditExceededContext && (
+          <div className="space-y-4">
+            <p className="text-sm text-foreground">
+              {t('creditExceedsEmployee')
+                .replace('{customer}', creditExceededContext.name)
+                .replace('{limit}', formatCurrency(creditExceededContext.limit))
+                .replace('{debt}', formatCurrency(creditExceededContext.debt))
+                .replace('{amount}', formatCurrency(creditExceededContext.creditAmount))}
+            </p>
+            {isOwner ? (
+              <div className="flex flex-col gap-2">
+                <button
+                  onClick={() => {
+                    ownerCreditOverrideRef.current = true;
+                    setCreditExceededOpen(false);
+                    void completeSale();
+                  }}
+                  className="btn-navy w-full"
+                >
+                  {t('continueAnyway')}
+                </button>
+                <button
+                  onClick={() => {
+                    setCreditLimitContext({
+                      customerId: creditExceededContext.customerId,
+                      name: creditExceededContext.name,
+                      debt: creditExceededContext.debt,
+                      creditAmount: creditExceededContext.creditAmount,
+                    });
+                    setCreditLimitDraft(String(Math.ceil(creditExceededContext.debt + creditExceededContext.creditAmount)));
+                    setCreditExceededOpen(false);
+                    setCreditLimitOpen(true);
+                  }}
+                  className="btn-outline w-full"
+                >
+                  {t('increaseLimit')}
+                </button>
+                <button onClick={() => setCreditExceededOpen(false)} className="btn-outline w-full">{t('cancel')}</button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <button onClick={sendCreditRequest} disabled={sendingRequest} className="btn-navy w-full">
+                  {sendingRequest ? t('loading') : t('requestOwnerApproval')}
+                </button>
+                <button onClick={() => setCreditExceededOpen(false)} className="btn-outline w-full">{t('cancel')}</button>
+              </div>
+            )}
           </div>
         )}
       </Modal>

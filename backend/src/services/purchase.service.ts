@@ -7,6 +7,7 @@ import {
 } from '../utils/purchase-rules';
 import { Prisma } from '@prisma/client';
 import { auditService } from './audit.service';
+import { expenseService } from './expense.service';
 
 export type PurchaseItem = {
   productId: string;
@@ -19,6 +20,7 @@ export type PurchaseItem = {
   discount?: number;
   receivedQuantity?: number;
   returnedQuantity?: number;
+  expiryDate?: string;
 };
 
 export class PurchaseService {
@@ -44,6 +46,8 @@ export class PurchaseService {
       status?: string;
       dueDate?: string;
       notes?: string;
+      type?: string;
+      description?: string;
     }
   ) {
     const items = this.parseItems(data.items);
@@ -67,6 +71,8 @@ export class PurchaseService {
         dueDate: data.dueDate ? new Date(data.dueDate) : undefined,
         notes: data.notes,
         createdBy: userId,
+        type: data.type || 'STOCK',
+        description: data.description,
       },
     });
 
@@ -82,7 +88,180 @@ export class PurchaseService {
     return purchase;
   }
 
-  async listPurchases(shopId: string, filters: { page?: number; limit?: number; status?: string; supplierId?: string; from?: string; to?: string }) {
+  async createUnifiedPurchase(
+    shopId: string,
+    userId: string,
+    data: {
+      type?: string;
+      supplierId?: string;
+      invoiceNo?: string;
+      items?: PurchaseItem[];
+      amount?: number;
+      description?: string;
+      tax?: number;
+      discount?: number;
+      receiveNow?: boolean;
+      paymentMethod?: string;
+      amountPaid?: number;
+      paymentDate?: string;
+      paymentReference?: string;
+      notes?: string;
+    },
+    actorRole?: string
+  ) {
+    const type = (data.type || 'STOCK').toUpperCase();
+    const paidAt = data.paymentDate ? new Date(data.paymentDate) : new Date();
+    const method = (data.paymentMethod || 'cash').toLowerCase();
+    const reference = data.paymentReference?.trim() || null;
+
+    if (type === 'STOCK') {
+      const items = this.parseItems(data.items);
+      if (items.length === 0) {
+        throw { status: 422, code: 'VALIDATION_ERROR', message: 'Stock purchase needs at least one product' };
+      }
+      const purchase = await this.createPurchase(shopId, userId, {
+        supplierId: data.supplierId,
+        invoiceNo: data.invoiceNo,
+        items,
+        tax: data.tax,
+        discount: data.discount,
+        notes: data.notes,
+        type: 'STOCK',
+      });
+      let result = purchase;
+      if (data.receiveNow !== false) {
+        result = await this.receivePurchase(purchase.id, userId, { receivedAll: true });
+      }
+      const amountPaid = data.receiveNow === false ? 0 : Number(data.amountPaid || 0);
+      if (amountPaid > 0) {
+        result = await this.payPurchase(purchase.id, userId, {
+          amount: amountPaid,
+          method,
+          date: paidAt.toISOString(),
+          reference: reference || undefined,
+        });
+      }
+      await prisma.purchase.update({
+        where: { id: purchase.id },
+        data: { paymentMethod: method, paymentReference: reference, paidAt: amountPaid > 0 ? paidAt : null },
+      });
+      return result;
+    }
+
+    if (type === 'ASSET') {
+      const amount = Number(data.amount || 0);
+      if (amount <= 0) throw { status: 422, code: 'VALIDATION_ERROR', message: 'Asset amount is required' };
+      const amountPaid = data.receiveNow === false ? 0 : Math.min(amount, Number(data.amountPaid ?? amount));
+      const paymentStatus = amountPaid >= amount ? 'PAID' : amountPaid > 0 ? 'PARTIAL' : 'UNPAID';
+      const created = await prisma.$transaction(async (tx) => {
+        const purchase = await tx.purchase.create({
+          data: {
+            shopId,
+            supplierId: data.supplierId || null,
+            invoiceNo: data.invoiceNo,
+            items: [],
+            subtotal: amount,
+            total: amount,
+            amountPaid,
+            paymentStatus,
+            status: 'RECEIVED',
+            receivedAt: new Date(),
+            type: 'ASSET',
+            description: data.description || data.invoiceNo || 'Business asset',
+            paymentMethod: method,
+            paymentReference: reference,
+            paidAt: amountPaid > 0 ? paidAt : null,
+            notes: data.notes,
+            createdBy: userId,
+          },
+        });
+        await tx.businessAsset.create({
+          data: {
+            shopId,
+            purchaseId: purchase.id,
+            supplierId: data.supplierId || null,
+            name: data.description || data.invoiceNo || 'Business asset',
+            amount,
+            acquiredAt: paidAt,
+            notes: data.notes,
+          },
+        });
+        if (amountPaid > 0) {
+          await tx.cashTransaction.create({
+            data: {
+              shopId,
+              type: 'PURCHASE',
+              method,
+              amount: -amountPaid,
+              reference: purchase.invoiceNo || purchase.id,
+              userId,
+              note: `Manunuzi ya mali za biashara – ${data.description || 'Mali'}`,
+              createdAt: paidAt,
+            },
+          });
+        }
+        return purchase;
+      });
+      await auditService.logDetailed({
+        shopId,
+        userId,
+        action: 'PURCHASE_CREATED',
+        entity: 'Purchase',
+        entityId: created.id,
+        newValue: { type: 'ASSET', total: amount, paid: amountPaid, description: data.description },
+      });
+      return created;
+    }
+
+    // OTHER -> Operating expense (OPEX)
+    const amount = Number(data.amount || 0);
+    if (amount <= 0) throw { status: 422, code: 'VALIDATION_ERROR', message: 'Purchase amount is required' };
+    const expense = await expenseService.createExpense(
+      shopId,
+      userId,
+      {
+        category: 'Other',
+        amount,
+        description: data.description || 'Manunuzi mengine',
+        paymentMethod: method,
+        expenseDate: paidAt.toISOString(),
+      },
+      actorRole
+    );
+    const purchase = await prisma.purchase.create({
+      data: {
+        shopId,
+        supplierId: data.supplierId || null,
+        invoiceNo: data.invoiceNo,
+        items: [],
+        subtotal: amount,
+        total: amount,
+        amountPaid: amount,
+        paymentStatus: 'PAID',
+        status: 'RECEIVED',
+        receivedAt: new Date(),
+        type: 'OTHER',
+        description: data.description,
+        paymentMethod: method,
+        paymentReference: reference,
+        paidAt,
+        expenseId: expense.id,
+        notes: data.notes,
+        createdBy: userId,
+      },
+    });
+    await auditService.logDetailed({
+      shopId,
+      userId,
+      action: 'PURCHASE_CREATED',
+      entity: 'Purchase',
+      entityId: purchase.id,
+      newValue: { type: 'OTHER', total: amount, description: data.description },
+    });
+    return purchase;
+  }
+
+  async listPurchases(shopId: string, filters: { page?: number; limit?: number; status?: string; supplierId?: string; from?: string; to?: string; type?: string }) {
     const page = Math.max(1, Number(filters.page) || 1);
     const limit = Math.min(200, Math.max(1, Number(filters.limit) || 50));
     const skip = (page - 1) * limit;
@@ -90,6 +269,7 @@ export class PurchaseService {
     const where: Prisma.PurchaseWhereInput = { shopId, deletedAt: null };
     if (filters.status) where.status = filters.status;
     if (filters.supplierId) where.supplierId = filters.supplierId;
+    if (filters.type) where.type = filters.type;
     if (filters.from || filters.to) {
       const date: Prisma.DateTimeFilter = {};
       if (filters.from) date.gte = new Date(filters.from);
@@ -209,10 +389,22 @@ export class PurchaseService {
 
         // unitCost is per purchase unit → derive per-base-unit cost.
         const baseCost = item.unitCost ? item.unitCost / purchaseBaseUnits : product.costPrice;
+        const currentQty = Math.max(0, product.stockQuantity || 0);
+        const currentCost = Math.max(0, product.costPrice || 0);
+        const incomingQty = Math.max(0, requestedBase);
+        const denominator = currentQty + incomingQty;
+        const averageCost = denominator > 0
+          ? Math.round(((currentQty * currentCost + incomingQty * baseCost) / denominator) * 100) / 100
+          : baseCost;
         const after = await tx.product.update({
           where: { id: productId },
-          data: { stockQuantity: { increment: requestedBase }, baseUnitStock: { increment: requestedBase }, costPrice: baseCost },
-          select: { stockQuantity: true },
+          data: {
+            stockQuantity: { increment: requestedBase },
+            baseUnitStock: { increment: requestedBase },
+            costPrice: averageCost,
+            ...(item.expiryDate ? { expiryDate: new Date(item.expiryDate), hasExpiry: true } : {}),
+          },
+          select: { stockQuantity: true, costPrice: true },
         });
         const newStock = after.stockQuantity;
 
@@ -258,7 +450,7 @@ export class PurchaseService {
     return updated;
   }
 
-  async payPurchase(purchaseId: string, userId: string, data: { amount: number; method?: string }) {
+  async payPurchase(purchaseId: string, userId: string, data: { amount: number; method?: string; date?: string; reference?: string }) {
     const purchase = await prisma.purchase.findUnique({ where: { id: purchaseId } });
     if (!purchase) {
       throw { status: 404, code: 'NOT_FOUND', message: 'Purchase not found' };
@@ -276,6 +468,8 @@ export class PurchaseService {
 
     const updated = await prisma.$transaction(async (tx) => {
       const method = (data.method || 'cash').toLowerCase();
+      const paidAt = data.date ? new Date(data.date) : new Date();
+      const typeLabel = purchase.type === 'ASSET' ? 'Manunuzi ya mali za biashara' : purchase.type === 'OTHER' ? 'Manunuzi mengine' : 'Manunuzi ya bidhaa';
       await tx.cashTransaction.create({
         data: {
           shopId: purchase.shopId,
@@ -284,13 +478,15 @@ export class PurchaseService {
           amount: -amount,
           reference: purchase.invoiceNo || purchase.id,
           userId,
-          note: `Payment for purchase ${purchase.invoiceNo || purchase.id}`,
+          note: `${typeLabel} – ${purchase.description || purchase.invoiceNo || purchase.id}${data.reference ? ` (${data.reference})` : ''}`,
+          createdAt: paidAt,
         },
       });
 
       return tx.purchase.update({
         where: { id: purchaseId },
-        data: { amountPaid: newPaid, paymentStatus },
+        data: { amountPaid: newPaid, paymentStatus, paymentMethod: method, paymentReference: data.reference ?? purchase.paymentReference, paidAt },
+
       });
     });
 

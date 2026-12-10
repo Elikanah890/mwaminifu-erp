@@ -6,7 +6,7 @@ import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { AuditLogEntry } from '@/lib/types';
 import { formatDateTime, errorMessage } from '@/lib/format';
-import { auditActionLabel } from '@/lib/i18n/labels';
+import { auditActionLabel, auditEntityLabel } from '@/lib/i18n/labels';
 import { activitySentence } from '@/lib/i18n/activity';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonTable, EmptyState } from '@/components/Spinner';
@@ -164,7 +164,7 @@ export default function AuditLogPage() {
                 <th className="px-4 py-3 w-8"><input type="checkbox" checked={allSelected} onChange={toggleAll} /></th>
                 <th className="px-4 py-3">{t('date')}</th>
                 <th className="px-4 py-3">{t('action')}</th>
-                <th className="px-4 py-3">{t('entity')}</th>
+                <th className="px-4 py-3">{t('module')}</th>
                 <th className="px-4 py-3">{t('details')}</th>
                 <th className="px-4 py-3">{t('employees')}</th>
                 <th className="px-4 py-3">{t('device')}</th>
@@ -177,7 +177,7 @@ export default function AuditLogPage() {
                   <td className="px-4 py-3"><input type="checkbox" checked={selected.has(l.id)} onChange={() => toggleSelect(l.id)} /></td>
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{formatDateTime(l.createdAt)}</td>
                   <td className="px-4 py-3"><Pill tone={actionTone(l.action)}>{auditActionLabel(t, l.action)}</Pill></td>
-                  <td className="px-4 py-3 text-muted-foreground">{l.entity ?? '-'}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{auditEntityLabel(t, l.entity)}</td>
                   <td className="px-4 py-3 text-muted-foreground max-w-[420px]">{activitySentence(l, t, locale)}</td>
                   <td className="px-4 py-3 text-muted-foreground">{l.user?.name ?? '-'}</td>
                   <td className="px-4 py-3 text-muted-foreground max-w-[180px] truncate">{l.ipAddress ?? l.userAgent ?? '-'}</td>

@@ -75,6 +75,9 @@ export const createProductSchema = z.object({
   maxDiscountPercent: z.number().min(0).max(100).optional(),
   maxDiscountType: z.enum(['PERCENT', 'AMOUNT']).optional(),
   maxDiscountValue: z.number().min(0).optional(),
+  hasExpiry: z.boolean().optional(),
+  expiryDate: z.string().optional(),
+  expiryWarnDays: z.number().int().min(0).optional(),
   reorderLevel: z.number().int().min(0).optional(),
   stockQuantity: z.number().int().min(0).optional(),
   unit: z.string().optional(),
@@ -375,7 +378,15 @@ export const createPurchaseSchema = z.object({
     baseUnits: z.number().int().positive().optional(),
     tax: z.number().min(0).optional(),
     discount: z.number().min(0).optional(),
-  })).min(1),
+  })).optional(),
+  type: z.enum(['STOCK', 'ASSET', 'OTHER']).optional(),
+  description: z.string().optional(),
+  amount: z.number().min(0).optional(),
+  receiveNow: z.boolean().optional(),
+  paymentMethod: z.string().optional(),
+  amountPaid: z.number().min(0).optional(),
+  paymentDate: z.string().optional(),
+  paymentReference: z.string().optional(),
   tax: z.number().min(0).optional(),
   discount: z.number().min(0).optional(),
   status: z.enum(['DRAFT', 'ORDERED']).optional(),
@@ -396,6 +407,8 @@ export const receivePurchaseSchema = z.object({
 export const purchasePaymentSchema = z.object({
   amount: z.number().positive(),
   method: z.string().optional(),
+  date: z.string().optional(),
+  reference: z.string().optional(),
 });
 
 export const cashTransactionSchema = z.object({

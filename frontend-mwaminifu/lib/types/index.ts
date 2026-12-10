@@ -481,6 +481,9 @@ export interface Product {
   maxDiscountPercent?: number;
   maxDiscountType?: string;
   maxDiscountValue?: number;
+  hasExpiry?: boolean;
+  expiryDate?: string | null;
+  expiryWarnDays?: number;
   reorderLevel: number;
   stockQuantity: number;
   unit: string;
@@ -619,6 +622,7 @@ export interface MonthGlance {
 }
 
 export interface ShopDashboard {
+  monthStockLoss?: number;
   todaySales: number;
   todayProfit: number;
   todayGrossProfit?: number;

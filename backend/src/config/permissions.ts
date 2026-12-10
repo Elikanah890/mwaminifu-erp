@@ -13,6 +13,7 @@ export const PERMISSION = {
   SALES_CREATE: 'sales:create',
   SALES_VIEW: 'sales:view',
   SALES_CANCEL: 'sales:cancel',
+  DAMAGE_REPORT: 'damage:report',
   SALES_REFUND: 'sales:refund',
   SALES_PRICE_OVERRIDE: 'sales:price_override',
 
