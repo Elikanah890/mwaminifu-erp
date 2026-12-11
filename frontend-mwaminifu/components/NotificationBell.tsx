@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useI18n } from '@/lib/context/I18nContext';
 import { useToast } from '@/components/Toast';
-import { errorMessage, formatDateTime } from '@/lib/format';
+import { errorMessage, formatCurrency, formatDateTime } from '@/lib/format';
+import { damageDecisionLabel } from '@/lib/i18n/labels';
 
 type AppNotification = {
   id: string;
@@ -19,13 +20,14 @@ type AppNotification = {
 };
 
 export default function NotificationBell({ role, shopId }: { role: string; shopId?: string | null }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AppNotification[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [limitFor, setLimitFor] = useState<string | null>(null);
   const [limitValue, setLimitValue] = useState('');
+  const [damageDecision, setDamageDecision] = useState<{ notification: AppNotification; decision: string; price: string } | null>(null);
   const ref = useRef<HTMLDivElement | null>(null);
 
   const load = () => {
@@ -48,7 +50,13 @@ export default function NotificationBell({ role, shopId }: { role: string; shopI
     return () => document.removeEventListener('mousedown', onClick);
   }, []);
 
-  const unread = items.filter((n) => !n.isRead).length;
+  const approvalTypes = ['CREDIT_SALE', 'EXPENSE', 'STOCK_ADJUSTMENT', 'DAMAGE'];
+  const isDecided = (n: AppNotification) => ['APPROVED', 'REJECTED', 'AUTO_REJECTED'].includes(String(n.data?.status || ''));
+  const pendingItems = items.filter((n) => approvalTypes.includes(String(n.data?.type || '')) && !isDecided(n));
+  const decidedItems = items.filter((n) => approvalTypes.includes(String(n.data?.type || '')) && isDecided(n));
+  const otherItems = items.filter((n) => !approvalTypes.includes(String(n.data?.type || '')));
+  const orderedItems = [...pendingItems, ...decidedItems, ...otherItems];
+  const unread = pendingItems.length;
 
   const markRead = async (id: string) => {
     await apiClient.put(`/notifications/${id}/read`).catch(() => {});
@@ -88,15 +96,15 @@ export default function NotificationBell({ role, shopId }: { role: string; shopI
     }
   };
 
-  const actDamage = async (notification: AppNotification, decision: 'WRITE_OFF' | 'REJECT') => {
+  const actDamage = async (notification: AppNotification, decision: string, price?: string) => {
     const damageId = notification.data?.damageId;
     const targetShop = notification.shopId || shopId;
     if (!damageId || !targetShop) return;
     setBusyId(notification.id);
     try {
-      await apiClient.post(`/shops/${targetShop}/damage-reports/${damageId}/decide`, { decision, verified: decision !== 'REJECT' });
+      await apiClient.post(`/shops/${targetShop}/damage-reports/${damageId}/decide`, { decision, damagedPrice: price ? Number(price) : undefined, verified: decision !== 'REJECT' });
       await markRead(notification.id);
-      toast(t('savedChanges'), 'success');
+      toast(decision === 'REJECT' ? t('reportRejected') : t('lossRecorded'), 'success');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -142,18 +150,26 @@ export default function NotificationBell({ role, shopId }: { role: string; shopI
         <div className="absolute right-0 z-50 mt-2 w-[340px] max-w-[90vw] rounded-xl border border-border bg-card shadow-xl">
           <div className="border-b border-border px-4 py-3 text-sm font-semibold text-foreground">{t('notifications')}</div>
           <div className="max-h-[420px] overflow-y-auto">
-            {items.length === 0 ? (
+            {orderedItems.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-muted-foreground">{t('noData')}</p>
             ) : (
-              items.map((notification) => {
+              orderedItems.map((notification, index) => {
                 const requestId = notification.data?.requestId;
-                const isCreditRequest = notification.data?.type === 'CREDIT_SALE' && role === 'BUSINESS_OWNER' && Boolean(requestId);
+                const decided = isDecided(notification);
+                const isCreditRequest = notification.data?.type === 'CREDIT_SALE' && role === 'BUSINESS_OWNER' && Boolean(requestId) && !decided;
                 const expenseId = notification.data?.expenseId;
-                const isExpenseRequest = notification.data?.type === 'EXPENSE' && role === 'BUSINESS_OWNER' && Boolean(expenseId);
-                const isStockRequest = notification.data?.type === 'STOCK_ADJUSTMENT' && role === 'BUSINESS_OWNER' && Boolean(requestId);
-                const isDamageRequest = notification.data?.type === 'DAMAGE' && role === 'BUSINESS_OWNER' && Boolean(notification.data?.damageId);
+                const isExpenseRequest = notification.data?.type === 'EXPENSE' && role === 'BUSINESS_OWNER' && Boolean(expenseId) && !decided;
+                const isStockRequest = notification.data?.type === 'STOCK_ADJUSTMENT' && role === 'BUSINESS_OWNER' && Boolean(requestId) && !decided;
+                const isDamageRequest = notification.data?.type === 'DAMAGE' && role === 'BUSINESS_OWNER' && Boolean(notification.data?.damageId) && !decided;
                 return (
-                  <div key={notification.id} className={`border-b border-border px-4 py-3 text-sm ${notification.isRead ? '' : 'bg-muted/40'}`}>
+                  <Fragment key={notification.id}>
+                    {index === 0 && pendingItems.length > 0 && (
+                      <div className="bg-muted/60 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-subtle-foreground">{t('awaitingDecision')}</div>
+                    )}
+                    {index === pendingItems.length && decidedItems.length > 0 && (
+                      <div className="bg-muted/60 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-subtle-foreground">{t('decided')}</div>
+                    )}
+                  <div className={`border-b border-border px-4 py-3 text-sm ${notification.isRead ? '' : 'bg-muted/40'}`}>
                     <p className="font-semibold text-foreground">{notification.title}</p>
                     <p className="mt-0.5 text-muted-foreground">{notification.body}</p>
                     <p className="mt-1 text-[11px] text-subtle-foreground">{formatDateTime(notification.createdAt)}</p>
@@ -164,9 +180,26 @@ export default function NotificationBell({ role, shopId }: { role: string; shopI
                       </div>
                     )}
                     {isDamageRequest && (
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <button onClick={() => actDamage(notification, 'WRITE_OFF')} disabled={busyId === notification.id} className="rounded-md bg-danger px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">{t('fullWriteOff')}</button>
-                        <button onClick={() => actDamage(notification, 'REJECT')} disabled={busyId === notification.id} className="rounded-md border border-border-strong px-2.5 py-1 text-xs font-semibold text-foreground">{t('reject')}</button>
+                      <div className="mt-2 space-y-2">
+                        <div className="flex flex-wrap gap-2">
+                          {['WRITE_OFF','SELL_DAMAGED','RETURN_SUPPLIER','REJECT'].map((decision) => (
+                            <button key={decision} onClick={() => setDamageDecision({ notification, decision, price: '' })} className="rounded-md border border-border-strong px-2 py-1 text-xs font-semibold text-foreground">
+                              {damageDecisionLabel(locale, decision)}
+                            </button>
+                          ))}
+                        </div>
+                        {damageDecision?.notification.id === notification.id && (
+                          <div className="rounded-md border border-border p-2 space-y-2">
+                            <p className="text-xs text-foreground">{t('verifyDamageConfirm').replace('{loss}', formatCurrency(Number(notification.data?.loss || 0)))}</p>
+                            {(damageDecision.decision === 'SELL_DAMAGED' || damageDecision.decision === 'RETURN_SUPPLIER') && (
+                              <input type="number" min={0} value={damageDecision.price} onChange={(e) => setDamageDecision({ ...damageDecision, price: e.target.value })} className="input-field py-1 text-sm" placeholder={t(damageDecision.decision === 'SELL_DAMAGED' ? 'damagedPrice' : 'supplierReturnPrice')} />
+                            )}
+                            <div className="flex gap-2">
+                              <button onClick={() => setDamageDecision(null)} className="rounded-md border border-border-strong px-2 py-1 text-xs">{t('no')}</button>
+                              <button onClick={() => actDamage(notification, damageDecision.decision, damageDecision.price)} disabled={busyId === notification.id} className="rounded-md bg-primary px-2 py-1 text-xs font-semibold text-white">{t('yesVerified')}</button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                     {isStockRequest && (
@@ -190,7 +223,15 @@ export default function NotificationBell({ role, shopId }: { role: string; shopI
                         )}
                       </div>
                     )}
+                  {decided && (
+                    <p className={`mt-2 text-xs font-semibold ${String(notification.data?.status) === 'REJECTED' || String(notification.data?.status) === 'AUTO_REJECTED' ? 'text-danger' : 'text-secondary'}`}>
+                      {String(notification.data?.status) === 'REJECTED' || String(notification.data?.status) === 'AUTO_REJECTED' ? t('rejected') : t('approved')}
+                      {notification.data?.decidedByName ? ` — ${notification.data.decidedByName}` : ''}
+                      {notification.data?.decidedAt ? `, ${formatDateTime(String(notification.data.decidedAt))}` : ''}
+                    </p>
+                  )}
                   </div>
+                  </Fragment>
                 );
               })
             )}

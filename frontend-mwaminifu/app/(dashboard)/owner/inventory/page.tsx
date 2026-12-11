@@ -121,6 +121,7 @@ export default function OwnerInventoryPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [expiring, setExpiring] = useState<Array<{ id: string; name: string; stock: number; daysLeft: number; expired: boolean }>>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [adjustTarget, setAdjustTarget] = useState<Product | null>(null);
@@ -150,8 +151,9 @@ export default function OwnerInventoryPage() {
     Promise.all([
       apiClient.get<Product[]>(`/shops/${activeShopId}/products?limit=200${q}`),
       apiClient.get<Category[]>(`/shops/${activeShopId}/categories`),
+      apiClient.get<Array<{ id: string; name: string; stock: number; daysLeft: number; expired: boolean }>>(`/shops/${activeShopId}/products/expiring`),
     ])
-      .then(([p, c]) => { setProducts(p.data ?? []); setCategories(c.data ?? []); })
+      .then(([p, c, e]) => { setProducts(p.data ?? []); setCategories(c.data ?? []); setExpiring(e.data ?? []); })
       .catch(() => {})
       .finally(() => setLoading(false));
   };
@@ -308,7 +310,7 @@ export default function OwnerInventoryPage() {
           throw err;
         }
       }
-      toast(editing ? t('update') : t('addProduct'), 'success');
+      toast(editing ? t('productUpdated') : t('productAddedSuccess'), 'success');
       setModalOpen(false);
       load();
     } catch (err) {
@@ -419,6 +421,22 @@ export default function OwnerInventoryPage() {
       breadcrumb={[t('businessOwner'), t('inventory'), t('products')]}
       actions={
         <div className="flex items-center gap-2 flex-wrap">
+      {expiring.length > 0 && (
+        <div className="surface-card mb-4 p-4">
+          <p className="text-sm font-semibold text-danger">{t('expiringSoon')}</p>
+          <ul className="mt-2 divide-y divide-border">
+            {expiring.map((item) => (
+              <li key={item.id} className="flex items-center justify-between py-1.5 text-sm">
+                <span>{item.name} — {item.stock}</span>
+                <span className={item.expired ? 'font-semibold text-danger' : 'text-warning'}>
+                  {item.expired ? t('expiredAwaitingDecision') : `${item.daysLeft} ${t('daysLeft')}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
           <button onClick={() => apiClient.download(`/shops/${activeShopId}/reports/products/export?format=csv`, 'products.csv')} className="btn-outline inline-flex items-center gap-2 text-sm"><Download size={16} /> {t('csvExport')}</button>
           <button onClick={() => setImportOpen(true)} className="btn-outline inline-flex items-center gap-2 text-sm"><Upload size={16} /> {t('import')}</button>
           <button onClick={() => setBulkOpen(true)} className="btn-outline inline-flex items-center gap-2 text-sm"><Percent size={16} /> {t('bulk')}</button>

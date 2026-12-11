@@ -23,7 +23,7 @@ function dateLocale(): string {
 
 export function formatCurrency(amount: number, currency = 'TZS'): string {
   const value = Number(amount) || 0;
-  return `${currency} ${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  return `${currency} ${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
 }
 
 export function formatNumber(value: number): string {

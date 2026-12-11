@@ -210,6 +210,7 @@ model ShopSettings {
   receiptFooter String?
   taxNumber     String?
   printerSettings Json?
+  expiryAlertDays String @default("30,7")
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -1066,6 +1067,8 @@ model ApprovalRequest {
   type          String
   status        String    @default("PENDING")
   requestedBy   String
+  clientId      String?
+  fingerprint   String?
   decidedBy     String?
   payload       Json      @default("{}")
   resultEntityId String?
@@ -1076,6 +1079,7 @@ model ApprovalRequest {
   @@index([shopId, status])
   @@index([requestedBy])
   @@index([type])
+  @@index([shopId, requestedBy, status, fingerprint])
 }
 
 model PushSubscription {

@@ -99,7 +99,6 @@ const OWNER_NAV: NavGroup[] = [
       { href: '/owner/inventory', label: 'products', icon: <Package size={18} /> },
       { href: '/owner/categories', label: 'categories', icon: <Tags size={18} /> },
       { href: '/owner/stock', label: 'stock', icon: <Boxes size={18} /> },
-      { href: '/owner/suppliers', label: 'suppliers', icon: <Truck size={18} /> },
       { href: '/owner/stock-movements', label: 'stockMovements', icon: <ArrowLeftRight size={18} /> },
       { href: '/owner/damage', label: 'damageReports', icon: <AlertTriangle size={18} /> },
     ],
@@ -107,7 +106,6 @@ const OWNER_NAV: NavGroup[] = [
   {
     section: 'customersCredit',
     items: [
-      { href: '/owner/customers', label: 'customers', icon: <Users size={18} /> },
       { href: '/owner/credit', label: 'receivables', icon: <CreditCard size={18} /> },
     ],
   },
@@ -117,15 +115,18 @@ const OWNER_NAV: NavGroup[] = [
       { href: '/owner/finance', label: 'financeOverview', icon: <Wallet size={18} /> },
       { href: '/owner/expenses', label: 'expenses', icon: <Receipt size={18} /> },
       { href: '/owner/cash', label: 'cashManagement', icon: <Coins size={18} /> },
-      { href: '/owner/owner-transactions', label: 'ownerTransactions', icon: <HandCoins size={18} /> },
       { href: '/owner/payables', label: 'payables', icon: <Wallet size={18} /> },
-      { href: '/owner/loans', label: 'loans', icon: <Landmark size={18} /> },
     ],
   },
   {
     section: 'people',
     items: [
+      { href: '/owner/people', label: 'peopleOverview', icon: <Users size={18} /> },
       { href: '/owner/employees', label: 'employees', icon: <UserCog size={18} /> },
+      { href: '/owner/customers', label: 'customers', icon: <Users size={18} /> },
+      { href: '/owner/suppliers', label: 'suppliers', icon: <Truck size={18} /> },
+      { href: '/owner/loans', label: 'lenders', icon: <Landmark size={18} /> },
+      { href: '/owner/owner-transactions', label: 'ownerAccount', icon: <HandCoins size={18} /> },
       { href: '/owner/shifts', label: 'shifts', icon: <Clock size={18} /> },
     ],
   },

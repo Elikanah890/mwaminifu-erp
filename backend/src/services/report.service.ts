@@ -52,7 +52,7 @@ export class ReportService {
   async profitReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
     const { fromDate, toDate } = this.getDateRange(period, from, to);
 
-    const [sales, expenses, saleItems] = await Promise.all([
+    const [sales, expenses, saleItems, damageReports] = await Promise.all([
       prisma.sale.findMany({
         where: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } },
         select: { grandTotal: true, discount: true, saleDate: true },
@@ -65,13 +65,18 @@ export class ReportService {
         where: { sale: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } } },
         select: { quantity: true, costPrice: true, baseUnitsPerConfig: true },
       }),
+      prisma.damageReport.findMany({
+        where: { shopId, status: 'APPROVED', decidedAt: { gte: fromDate, lte: toDate } },
+        select: { lossAmount: true },
+      }),
     ]);
 
     const totalRevenue = sales.reduce((s, sale) => s + sale.grandTotal, 0);
     const totalDiscounts = sales.reduce((s, sale) => s + sale.discount, 0);
     const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
     const cogs = computeCogs(saleItems);
-    const profit = computeProfitSummary(totalRevenue, cogs, totalExpenses);
+    const totalStockLosses = damageReports.reduce((sum, report) => sum + (report.lossAmount || 0), 0);
+    const profit = computeProfitSummary(totalRevenue, cogs, totalExpenses, totalStockLosses);
     const grossProfit = profit.grossProfit;
     const netProfit = profit.netProfit;
 
@@ -80,6 +85,7 @@ export class ReportService {
         totalRevenue,
         totalDiscounts,
         totalExpenses,
+        totalStockLosses,
         cogs,
         grossProfit,
         netProfit,

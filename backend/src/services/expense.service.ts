@@ -1,5 +1,5 @@
 import prisma from '../config/database';
-import { businessDateStart, businessDateEnd } from '../utils/report-period';
+import { businessDateStart, businessDateEnd, resolveReportRange, isReportPeriod } from '../utils/report-period';
 import { Prisma } from '@prisma/client';
 import { auditService } from './audit.service';
 import { approvalService } from './approval.service';
@@ -21,6 +21,10 @@ export const DEFAULT_EXPENSE_CATEGORIES = [
  * Removed categories: product purchases must be recorded under Purchases
  * ("Bidhaa Zilizonunuliwa") so a single purchase is never counted twice.
  */
+const EXPENSE_CATEGORY_SW: Record<string, string> = {
+  Rent: 'Kodi', Wages: 'Mishahara', Transport: 'Usafirishaji', Utilities: 'Huduma (maji, umeme)', Food: 'Chakula', Other: 'Nyingine',
+};
+
 const REMOVED_CATEGORY_NAMES = new Set(['restocking', 'ununuzi wa bidhaa']);
 
 function assertNotRemovedCategory(category: string) {
@@ -140,6 +144,7 @@ export class ExpenseService {
     from?: string;
     to?: string;
     approvalStatus?: string;
+    period?: string;
   }) {
     const page = Math.max(1, Number(filters.page) || 1);
     const limit = Math.min(200, Math.max(1, Number(filters.limit) || 50));
@@ -148,7 +153,10 @@ export class ExpenseService {
     const where: Prisma.ExpenseWhereInput = { shopId, deletedAt: null };
     if (filters.category) where.category = filters.category;
     if (filters.approvalStatus) where.approvalStatus = filters.approvalStatus;
-    if (filters.from || filters.to) {
+    if (filters.period && isReportPeriod(filters.period)) {
+      const range = resolveReportRange(filters.period, filters.from, filters.to);
+      where.expenseDate = { gte: range.from, lte: range.to };
+    } else if (filters.from || filters.to) {
       const expenseDate: Prisma.DateTimeFilter = {};
       const start = businessDateStart(filters.from);
       const end = businessDateEnd(filters.to);
@@ -247,7 +255,7 @@ export class ExpenseService {
         shop.ownerId,
         shopId,
         'Ombi la idhini ya gharama',
-        `Gharama mpya ya ${data.category} ya TZS ${data.amount} inasubiri idhini yako.`,
+        `Gharama mpya ya ${EXPENSE_CATEGORY_SW[data.category] ?? data.category} ya TZS ${Number(data.amount).toLocaleString('en-US')} inasubiri idhini yako.`,
         { type: 'EXPENSE', expenseId: expense.id }
       );
     }
@@ -413,11 +421,20 @@ export class ExpenseService {
       },
     });
 
+    const decider = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+    const notes = await prisma.notification.findMany({ where: { data: { path: ['expenseId'], equals: expense.id } } });
+    for (const note of notes) {
+      const payload = (note.data && typeof note.data === 'object' ? note.data : {}) as Record<string, unknown>;
+      await prisma.notification.update({
+        where: { id: note.id },
+        data: { isRead: true, data: { ...payload, status: approvalStatus, decidedByName: decider?.name ?? 'Mmiliki', decidedAt: new Date().toISOString() } },
+      });
+    }
     await approvalService.notify(
       expense.userId,
       expense.shopId,
       approvalStatus === 'APPROVED' ? 'Gharama imeidhinishwa' : 'Gharama imekataliwa',
-      `Gharama yako ya ${expense.category} ya TZS ${expense.amount} ${approvalStatus === 'APPROVED' ? 'imeidhinishwa' : 'imekataliwa'}.`,
+      `Gharama yako ya ${EXPENSE_CATEGORY_SW[expense.category] ?? expense.category} ya TZS ${Number(expense.amount).toLocaleString('en-US')} ${approvalStatus === 'APPROVED' ? 'imeidhinishwa' : 'imekataliwa'}.`,
       { type: 'EXPENSE', expenseId: expense.id, status: approvalStatus }
     );
 

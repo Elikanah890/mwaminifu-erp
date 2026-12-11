@@ -384,3 +384,32 @@ export function productCategoryLabel(locale: string, value?: string | null): str
   if (locale !== 'sw') return value;
   return PRODUCT_CATEGORY_SW[value] ?? value;
 }
+
+
+const DAMAGE_TYPE_SW: Record<string, string> = {
+  Broken: 'Imevunjika',
+  Wet: 'Imeloa',
+  'Factory defect': 'Kasoro ya kiwandani',
+  Other: 'Nyingine',
+};
+const DAMAGE_DECISION_SW: Record<string, string> = {
+  WRITE_OFF: 'Hasara kamili',
+  SELL_DAMAGED: 'Bei ya kasoro',
+  RETURN_SUPPLIER: 'Imerudishwa kwa msambazaji',
+  REJECT: 'Imekataliwa',
+};
+const DAMAGE_DECISION_EN: Record<string, string> = {
+  WRITE_OFF: 'Full write-off',
+  SELL_DAMAGED: 'Sell at damaged price',
+  RETURN_SUPPLIER: 'Return to supplier',
+  REJECT: 'Rejected',
+};
+
+export function damageTypeLabel(locale: string, value?: string | null): string {
+  if (!value) return '-';
+  return locale === 'sw' ? DAMAGE_TYPE_SW[value] ?? value : value;
+}
+export function damageDecisionLabel(locale: string, value?: string | null): string {
+  if (!value) return '-';
+  return locale === 'sw' ? DAMAGE_DECISION_SW[value] ?? value : DAMAGE_DECISION_EN[value] ?? value;
+}

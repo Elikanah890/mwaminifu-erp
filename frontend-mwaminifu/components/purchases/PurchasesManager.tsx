@@ -17,6 +17,7 @@ import { Plus, Banknote } from 'lucide-react';
 type PurchaseRow = {
   id: string; type?: string; invoiceNo?: string | null; description?: string | null; date: string;
   supplier?: { name: string } | null; total: number; amountPaid: number; paymentStatus: string; status: string;
+  items?: Array<{ productId: string; quantity: number; receivedQuantity?: number; returnedQuantity?: number; name?: string }>;
 };
 type Row = { productId: string; quantity: string; unitCost: string; expiryDate: string };
 const METHODS = ['cash', 'mpesa', 'tigo', 'airtel', 'halopesa', 'mixx', 'card', 'bank'];
@@ -88,7 +89,7 @@ export default function PurchasesManager() {
     if (!activeShopId) return;
     setSubmitting(true);
     try {
-      const paymentDate = `${form.paymentDate}T${form.paymentTime || '00:00'}:00`;
+      const paymentDate = new Date(`${form.paymentDate}T${form.paymentTime || '00:00'}:00`).toISOString();
       const body: Record<string, unknown> = {
         type: form.type, supplierId: form.supplierId || undefined, invoiceNo: form.invoiceNo || undefined,
         description: form.description || undefined, receiveNow: form.receiveNow, paymentMethod: form.paymentMethod,
@@ -115,13 +116,36 @@ export default function PurchasesManager() {
     if (!payTarget) return;
     try {
       await apiClient.post(`/purchases/${payTarget.id}/pay`, {
-        amount: Number(pay.amount), method: pay.method, date: `${pay.date}T${pay.time || '00:00'}:00`, reference: pay.reference || undefined,
+        amount: Number(pay.amount), method: pay.method, date: new Date(`${pay.date}T${pay.time || '00:00'}:00`).toISOString(), reference: pay.reference || undefined,
       });
       toast(t('paymentRecorded'), 'success'); setPayTarget(null); load();
     } catch (err) { toast(errorMessage(err), 'error'); }
   };
 
   const typeLabel = (type?: string) => type === 'ASSET' ? t('businessAssets') : type === 'OTHER' ? t('otherPurchases') : t('stockPurchases');
+  const purchaseStatus = (purchase: PurchaseRow) =>
+    purchase.status === 'CANCELLED' ? t('cancelled')
+      : purchase.paymentStatus === 'PAID' ? t('paid')
+        : purchase.paymentStatus === 'PARTIAL' ? t('partial')
+          : t('unpaid');
+
+  const returnToSupplier = async (purchase: PurchaseRow) => {
+    if (!activeShopId) return;
+    const reason = window.prompt(t('returnReason'));
+    if (!reason || reason.trim().length < 3) return;
+    const items = (purchase.items ?? [])
+      .map((item) => ({
+        productId: item.productId,
+        quantity: Math.max(0, Number(item.quantity || 0) - Number(item.returnedQuantity || 0)),
+      }))
+      .filter((item) => item.quantity > 0);
+    if (items.length === 0) { toast(t('returnNothingSelected'), 'error'); return; }
+    try {
+      await apiClient.post(`/purchases/${purchase.id}/return`, { reason: reason.trim(), items });
+      toast(t('returnRecorded'), 'success');
+      load();
+    } catch (err) { toast(errorMessage(err), 'error'); }
+  };
 
   return (
     <PageWrapper title={t('purchases')} description={t('purchases')} breadcrumb={[t('salesAndPurchases'), t('purchases')]}>
@@ -147,7 +171,7 @@ export default function PurchasesManager() {
                 <td className="px-4 py-3 text-muted-foreground max-w-[220px] truncate">{purchase.description || purchase.invoiceNo || '-'}</td>
                 <td className="px-4 py-3 text-right font-semibold">{formatCurrency(purchase.total)}</td>
                 <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(purchase.amountPaid)}</td>
-                <td className="px-4 py-3 text-muted-foreground">{purchase.paymentStatus}</td>
+                <td className="px-4 py-3 text-muted-foreground">{purchaseStatus(purchase)}</td>
                 <td className="px-4 py-3 text-right">{can('purchases:approve') && purchase.paymentStatus !== 'PAID' && purchase.status !== 'CANCELLED' && (
                   <button onClick={() => { setPayTarget(purchase); setPay({ amount: String(Math.max(0, purchase.total - purchase.amountPaid)), method: 'cash', date: todayInput(), time: nowTime(), reference: '' }); }} className="inline-flex items-center gap-1 text-xs font-medium text-secondary hover:underline"><Banknote size={14} /> {t('recordPayment')}</button>
                 )}</td>
@@ -172,7 +196,7 @@ export default function PurchasesManager() {
                   <select value={row.productId} onChange={(e) => setRows((prev) => prev.map((r, i) => i === index ? { ...r, productId: e.target.value } : r))} className="input-field col-span-6"><option value="">{t('product')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
                   <input type="number" min={1} value={row.quantity} onChange={(e) => setRows((prev) => prev.map((r, i) => i === index ? { ...r, quantity: e.target.value } : r))} className="input-field col-span-2" placeholder={t('quantity')} />
                   <input type="number" min={0} value={row.unitCost} onChange={(e) => setRows((prev) => prev.map((r, i) => i === index ? { ...r, unitCost: e.target.value } : r))} className="input-field col-span-2" placeholder={t('costPrice')} />
-                  <input type="date" value={row.expiryDate} onChange={(e) => setRows((prev) => prev.map((r, i) => i === index ? { ...r, expiryDate: e.target.value } : r))} className="input-field col-span-1" title={t('expiryDate')} />
+                  <input required={Boolean(products.find((p) => p.id === row.productId)?.hasExpiry)} type="date" value={row.expiryDate} onChange={(e) => setRows((prev) => prev.map((r, i) => i === index ? { ...r, expiryDate: e.target.value } : r))} className="input-field col-span-1" title={t('expiryDate')} />
                   <button type="button" onClick={() => setRows((prev) => prev.filter((_, i) => i !== index))} className="col-span-1 text-danger">×</button>
                 </div>
               ))}

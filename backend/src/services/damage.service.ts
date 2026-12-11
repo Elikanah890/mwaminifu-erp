@@ -40,11 +40,11 @@ export class DamageService {
       const shop = await prisma.shop.findUnique({ where: { id: shopId }, select: { ownerId: true } });
       if (shop?.ownerId) {
         await approvalService.notify(shop.ownerId, shopId, 'Ripoti ya uharibifu',
-          `${product.name} ${qty} imeripotiwa kuharibika (hasara TZS ${loss}). Hakiki kabla ya kuidhinisha.`,
-          { type: 'DAMAGE', damageId: report.id });
+          `${product.name} ${qty} imeripotiwa kuharibika (hasara TZS ${loss.toLocaleString('en-US')}). Hakiki kabla ya kuidhinisha.`,
+          { type: 'DAMAGE', damageId: report.id, loss, productName: product.name, quantity: qty });
       }
     }
-    await auditService.logDetailed({ shopId, userId, action: 'DAMAGE_REPORTED', entity: 'Product', entityId: product.id, newValue: { quantity: qty, damageType: data.damageType, loss, status: report.status } });
+    await auditService.logDetailed({ shopId, userId, action: 'DAMAGE_REPORTED', entity: 'Product', entityId: product.id, newValue: { productName: product.name, quantity: qty, damageType: data.damageType, loss, status: report.status } });
     return report;
   }
 
@@ -103,10 +103,19 @@ export class DamageService {
         },
       });
     }
+    const decider = await prisma.user.findUnique({ where: { id: ownerId }, select: { name: true } });
+    const notes = await prisma.notification.findMany({ where: { data: { path: ['damageId'], equals: id } } });
+    for (const note of notes) {
+      const payload = (note.data && typeof note.data === 'object' ? note.data : {}) as Record<string, unknown>;
+      await prisma.notification.update({
+        where: { id: note.id },
+        data: { isRead: true, data: { ...payload, status, decision, decidedByName: decider?.name ?? 'Mmiliki', decidedAt: new Date().toISOString() } },
+      });
+    }
     await approvalService.notify(report.reportedBy, shopId, decision === 'REJECT' ? 'Uharibifu umekataliwa' : 'Uharibifu umeidhinishwa',
-      decision === 'REJECT' ? 'Ripoti yako ya uharibifu imekataliwa; bidhaa zimerudishwa stoo.' : `Uamuzi: ${decision}. Hasara TZS ${loss}.`,
+      decision === 'REJECT' ? 'Ripoti yako ya uharibifu imekataliwa; bidhaa zimerudishwa stoo.' : `Uamuzi: ${decision}. Hasara TZS ${loss.toLocaleString('en-US')}.`,
       { type: 'DAMAGE', damageId: id, status });
-    await auditService.logDetailed({ shopId, userId: ownerId, action: 'DAMAGE_DECIDED', entity: 'Product', entityId: product.id, newValue: { decision, loss, status } });
+    await auditService.logDetailed({ shopId, userId: ownerId, action: 'DAMAGE_DECIDED', entity: 'Product', entityId: product.id, newValue: { productName: product.name, quantity: report.quantity, decision, loss, status } });
     return updated;
   }
 

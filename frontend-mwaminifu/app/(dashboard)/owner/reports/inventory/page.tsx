@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
+import { productCategoryLabel } from '@/lib/i18n/labels';
 import { InventoryAnalytics, ReportPeriod } from '@/lib/types';
 import { formatCurrency, formatNumber, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
@@ -19,7 +20,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 
 export default function InventoryReportPage() {
   const { activeShopId, loading: shopLoading } = useShop();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const isEmployee = apiClient.getUser()?.role === 'EMPLOYEE';
   const [data, setData] = useState<InventoryAnalytics | null>(null);
@@ -107,7 +108,7 @@ export default function InventoryReportPage() {
                     <BarChart data={data?.byCategory ?? []} layout="vertical" margin={{ top: 5, right: 20, left: 20, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                       <XAxis type="number" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))} />
-                      <YAxis type="category" dataKey="category" width={90} tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} />
+                      <YAxis type="category" dataKey="category" width={90} tickFormatter={(value) => productCategoryLabel(locale, String(value))} tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} />
                       <Tooltip formatter={(v) => [formatCurrency(Number(v)), t('valuation')]} />
                       <Bar dataKey="value" fill="var(--secondary)" radius={[0, 4, 4, 0]} />
                     </BarChart>
@@ -124,7 +125,7 @@ export default function InventoryReportPage() {
                   {(data?.byCategory ?? []).map((c) => (
                     <li key={c.category} className="py-3 flex items-center justify-between">
                       <div>
-                        <p className="text-sm font-medium text-foreground">{c.category}</p>
+                        <p className="text-sm font-medium text-foreground">{productCategoryLabel(locale, c.category)}</p>
                         <p className="text-xs text-subtle-foreground">{c.products} {t('products')}</p>
                       </div>
                       <div className="text-right">
@@ -159,7 +160,7 @@ export default function InventoryReportPage() {
                     {(data?.perProduct ?? []).map((p) => (
                       <tr key={p.productId} className="hover:bg-muted transition-colors">
                         <td className="px-4 py-3 font-medium text-foreground">{p.name}</td>
-                        <td className="px-4 py-3 text-muted-foreground">{p.category}</td>
+                        <td className="px-4 py-3 text-muted-foreground">{productCategoryLabel(locale, p.category)}</td>
                         <td className="px-4 py-3 text-right font-semibold">{formatNumber(p.stock)}</td>
                         <td className="px-4 py-3 text-right text-muted-foreground">{formatCurrency(p.costPrice)}</td>
                         <td className="px-4 py-3 text-right font-semibold text-secondary">{formatCurrency(p.value)}</td>

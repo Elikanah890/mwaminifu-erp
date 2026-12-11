@@ -6,6 +6,7 @@ import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { Product } from '@/lib/types';
 import { formatCurrency, formatDateTime, errorMessage } from '@/lib/format';
+import { damageTypeLabel, damageDecisionLabel } from '@/lib/i18n/labels';
 import PageWrapper from '@/components/PageWrapper';
 import Modal from '@/components/Modal';
 import { SkeletonTable, EmptyState } from '@/components/Spinner';
@@ -24,7 +25,8 @@ export default function DamagePage() {
   const [expiring, setExpiring] = useState<Array<{ id: string; name: string; stock: number; expiryDate: string; daysLeft: number; expired: boolean; lossValue: number }>>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ productId: '', quantity: '1', damageType: 'Broken', notes: '' });
+  const [form, setForm] = useState({ productId: '', quantity: '1', damageType: 'Broken', notes: '', imageUrl: '' });
+  const { locale } = useI18n();
   const [decisionTarget, setDecisionTarget] = useState<{ report: Report; decision: string } | null>(null);
   const [decisionPrice, setDecisionPrice] = useState('');
   const [decisionBusy, setDecisionBusy] = useState(false);
@@ -47,7 +49,7 @@ export default function DamagePage() {
     if (!activeShopId) return;
     try {
       await apiClient.post(`/shops/${activeShopId}/damage-reports`, { ...form, quantity: Number(form.quantity) });
-      toast(t('damageReported'), 'success'); setOpen(false); setForm({ productId: '', quantity: '1', damageType: 'Broken', notes: '' }); load();
+      toast(t('damageReported'), 'success'); setOpen(false); setForm({ productId: '', quantity: '1', damageType: 'Broken', notes: '', imageUrl: '' }); load();
     } catch (err) { toast(errorMessage(err), 'error'); }
   };
 
@@ -68,7 +70,7 @@ export default function DamagePage() {
         damagedPrice: needsPrice ? Number(decisionPrice) : undefined,
         verified: decision !== 'REJECT',
       });
-      toast(t('savedChanges'), 'success');
+      toast(decision === 'REJECT' ? t('reportRejected') : t('lossRecorded'), 'success');
       setDecisionTarget(null);
       load();
     } catch (err) { toast(errorMessage(err), 'error'); } finally { setDecisionBusy(false); }
@@ -101,16 +103,17 @@ export default function DamagePage() {
       {shopLoading || loading ? <SkeletonTable rows={8} /> : reports.length === 0 ? <div className="surface-card"><EmptyState message={t('noData')} /></div> : (
         <div className="surface-card overflow-x-auto"><table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-wider text-subtle-foreground"><tr>
-            <th className="px-4 py-3">{t('date')}</th><th className="px-4 py-3">{t('product')}</th><th className="px-4 py-3 text-right">{t('quantity')}</th><th className="px-4 py-3">{t('type')}</th><th className="px-4 py-3 text-right">{t('loss')}</th><th className="px-4 py-3">{t('status')}</th><th className="px-4 py-3 text-right">{t('actions')}</th>
+            <th className="px-4 py-3">{t('date')}</th><th className="px-4 py-3">{t('product')}</th><th className="px-4 py-3 text-right">{t('quantity')}</th><th className="px-4 py-3">{t('type')}</th><th className="px-4 py-3 text-right">{t('loss')}</th><th className="px-4 py-3">{t('status')}</th><th className="px-4 py-3">{t('decision')}</th><th className="px-4 py-3 text-right">{t('actions')}</th>
           </tr></thead>
           <tbody className="divide-y divide-border">{reports.map((r) => (
             <tr key={r.id}>
               <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{formatDateTime(r.createdAt)}</td>
               <td className="px-4 py-3">{r.productName}</td>
               <td className="px-4 py-3 text-right">{r.quantity}</td>
-              <td className="px-4 py-3 text-muted-foreground">{r.damageType}</td>
+              <td className="px-4 py-3 text-muted-foreground">{damageTypeLabel(locale, r.damageType)}</td>
               <td className="px-4 py-3 text-right font-semibold text-danger">{formatCurrency(r.lossAmount)}</td>
               <td className="px-4 py-3 text-muted-foreground">{r.status}</td>
+              <td className="px-4 py-3 text-muted-foreground">{damageDecisionLabel(locale, r.decision)}</td>
               <td className="px-4 py-3 text-right space-x-2">
                 {r.status === 'PENDING' && <>
                   <button onClick={() => openDecision(r, 'WRITE_OFF')} className="text-xs text-danger hover:underline">{t('fullWriteOff')}</button>
@@ -129,8 +132,9 @@ export default function DamagePage() {
             <option value="">{t('product')}</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <input required type="number" min={1} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} className="input-field" placeholder={t('quantity')} />
-          <select value={form.damageType} onChange={(e) => setForm({ ...form, damageType: e.target.value })} className="input-field">{TYPES.map((type) => <option key={type} value={type}>{type}</option>)}</select>
+          <select value={form.damageType} onChange={(e) => setForm({ ...form, damageType: e.target.value })} className="input-field">{TYPES.map((type) => <option key={type} value={type}>{damageTypeLabel(locale, type)}</option>)}</select>
           <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="input-field" placeholder={t('notes')} />
+          <input value={form.imageUrl} onChange={(e) => setForm({ ...form, imageUrl: e.target.value })} className="input-field" placeholder={t('photoOptional')} />
           <button type="submit" className="btn-navy w-full">{t('save')}</button>
         </form>
       </Modal>
@@ -138,7 +142,7 @@ export default function DamagePage() {
         {decisionTarget && (
           <div className="space-y-4">
             <p className="text-sm text-foreground">
-              {t('verifyDamageConfirm')} — {decisionTarget.report.productName} × {decisionTarget.report.quantity}
+              {t('verifyDamageConfirm').replace('{loss}', formatCurrency(decisionTarget.report.lossAmount))} — {decisionTarget.report.productName} × {decisionTarget.report.quantity}
             </p>
             {(decisionTarget.decision === 'SELL_DAMAGED' || decisionTarget.decision === 'RETURN_SUPPLIER') && (
               <input type="number" min={0} value={decisionPrice} onChange={(e) => setDecisionPrice(e.target.value)} placeholder={t(decisionTarget.decision === 'SELL_DAMAGED' ? 'damagedPrice' : 'supplierReturnPrice')} className="input-field" />

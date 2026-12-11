@@ -15,7 +15,7 @@ import { Stagger, StaggerItem, Reveal } from '@/components/motion';
 import StatsCard from '@/components/StatsCard';
 import PeriodSelector from '@/components/PeriodSelector';
 import { useToast } from '@/components/Toast';
-import { TrendingUp, Boxes, Receipt, Download, FileText } from 'lucide-react';
+import { TrendingUp, Boxes, Receipt, Download, FileText, AlertTriangle } from 'lucide-react';
 import { Line, LineChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, Bar, BarChart } from 'recharts';
 
 export default function ProfitReportPage() {
@@ -78,18 +78,19 @@ export default function ProfitReportPage() {
 
       {loading ? (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            {Array.from({ length: 5 }).map((_, i) => <SkeletonCard key={i} rows={1} />)}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+            {Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} rows={1} />)}
           </div>
           <SkeletonCard rows={6} />
         </div>
       ) : (
         <>
-          <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+          <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 mb-6">
             <StaggerItem><StatsCard title={t('revenue')} value={formatCurrency(s?.totalRevenue ?? 0)} tone="teal" icon={<TrendingUp size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('cogs')} value={formatCurrency(s?.cogs ?? 0)} tone="navy" icon={<Boxes size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('grossProfit')} value={formatCurrency(s?.grossProfit ?? 0)} tone="teal" sub={`${(s?.grossMargin ?? 0).toFixed(0)}%`} /></StaggerItem>
             <StaggerItem><StatsCard title={t('expenses')} value={formatCurrency(s?.totalExpenses ?? 0)} tone="red" icon={<Receipt size={20} />} /></StaggerItem>
+            <StaggerItem><StatsCard title={t('stockLosses')} value={formatCurrency(s?.totalStockLosses ?? 0)} tone="red" icon={<AlertTriangle size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('netProfit')} value={formatCurrency(s?.netProfit ?? 0)} tone={((s?.netProfit ?? 0) >= 0) ? 'gold' : 'red'} icon={<TrendingUp size={20} />} sub={`${(s?.netMargin ?? 0).toFixed(0)}%`} /></StaggerItem>
           </Stagger>
 

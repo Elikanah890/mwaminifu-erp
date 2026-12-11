@@ -27,6 +27,7 @@ export default function OwnerSettingsPage() {
 
   const [profileForm, setProfileForm] = useState({ name: '', address: '', businessCategory: '', region: '', district: '', ward: '', street: '' });
   const [receiptForm, setReceiptForm] = useState({ receiptHeader: '', receiptFooter: '' });
+  const [expiryAlertDays, setExpiryAlertDays] = useState('30,7');
   const [language, setLanguage] = useState<string>(locale);
 
   useEffect(() => {
@@ -55,6 +56,7 @@ export default function OwnerSettingsPage() {
         if (stData) {
           setSettings(stData);
           setLanguage(stData.language ?? locale);
+          setExpiryAlertDays(stData.expiryAlertDays ?? '30,7');
         }
       })
       .catch(() => {})
@@ -175,6 +177,27 @@ export default function OwnerSettingsPage() {
               <span className="text-sm font-semibold text-foreground">{shop?.currency ?? 'TZS'}</span>
             </div>
             <button onClick={saveProfile} disabled={saving} className="btn-navy inline-flex items-center gap-2"><Save size={16} /> {t('save')}</button>
+          </div>
+        </ChartWrapper>
+
+        <ChartWrapper title={t('expiryAlertDays')} subtitle={t('expiryAlertDays')}>
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-1">{t('expiryAlertDays')}</label>
+              <input value={expiryAlertDays} onChange={(e) => setExpiryAlertDays(e.target.value)} className="input-field" placeholder="30,7" />
+            </div>
+            <button
+              onClick={async () => {
+                if (!activeShopId) return;
+                try {
+                  await apiClient.put(`/shops/${activeShopId}/settings`, { expiryAlertDays });
+                  toast(t('savedChanges'), 'success');
+                } catch (err) { toast(errorMessage(err), 'error'); }
+              }}
+              className="btn-navy inline-flex items-center gap-2"
+            >
+              <Save size={16} /> {t('save')}
+            </button>
           </div>
         </ChartWrapper>
 

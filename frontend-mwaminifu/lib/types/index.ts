@@ -623,6 +623,8 @@ export interface MonthGlance {
 
 export interface ShopDashboard {
   monthStockLoss?: number;
+  expiringSoon?: number;
+  businessAssets?: number;
   todaySales: number;
   todayProfit: number;
   todayGrossProfit?: number;
@@ -668,7 +670,7 @@ export interface InventoryReport {
 }
 
 export interface ProfitReport {
-  summary: { totalRevenue: number; totalDiscounts: number; totalExpenses: number; cogs?: number; grossProfit?: number; netProfit?: number; estimatedProfit: number };
+  summary: { totalRevenue: number; totalDiscounts: number; totalExpenses: number; totalStockLosses?: number; cogs?: number; grossProfit?: number; netProfit?: number; estimatedProfit: number };
   expensesByCategory: Array<{ category: string; total: number }>;
 }
 
@@ -698,6 +700,7 @@ export interface ShopSettings {
   receiptHeader?: string | null;
   receiptFooter?: string | null;
   taxNumber?: string | null;
+  expiryAlertDays?: string | null;
 }
 
 export interface OwnerCapitalTransaction {
@@ -719,6 +722,7 @@ export interface CapitalSummary {
   drawings: number;
   net: number;
   hasOpening: boolean;
+  openingStock?: number;
 }
 
 export interface RecurringExpense {
@@ -1014,6 +1018,7 @@ export interface ProfitAnalytics {
     cogs: number;
     grossProfit: number;
     totalExpenses: number;
+    totalStockLosses?: number;
     netProfit: number;
     grossMargin: number;
     netMargin: number;

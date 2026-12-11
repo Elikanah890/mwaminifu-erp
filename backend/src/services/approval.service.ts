@@ -1,4 +1,6 @@
 import prisma from '../config/database';
+import { createHash } from 'crypto';
+import { auditService } from './audit.service';
 
 type SaleItemPayload = {
   productId: string;
@@ -32,6 +34,19 @@ export class ApprovalService {
     await prisma.notification.create({
       data: { userId, shopId, title, body, type: 'APPROVAL', data: data as object },
     });
+  }
+
+  private async markNotificationsDecided(key: 'requestId', value: string, status: string, decidedByName: string, decidedAt: Date) {
+    const notes = await prisma.notification.findMany({
+      where: { data: { path: [key], equals: value } },
+    });
+    for (const note of notes) {
+      const data = (note.data && typeof note.data === 'object' ? note.data : {}) as Record<string, unknown>;
+      await prisma.notification.update({
+        where: { id: note.id },
+        data: { isRead: true, data: { ...data, status, decidedByName, decidedAt: decidedAt.toISOString() } },
+      });
+    }
   }
 
   async createCreditRequest(shopId: string, userId: string, data: Record<string, unknown>) {
@@ -89,12 +104,32 @@ export class ApprovalService {
       requestedByName: requester?.name ?? undefined,
     };
 
+    const clientId = typeof data.clientId === 'string' && data.clientId.trim() ? data.clientId.trim() : null;
+    if (clientId) {
+      const existing = await prisma.approvalRequest.findFirst({ where: { shopId, requestedBy: userId, clientId } });
+      if (existing) return existing;
+    }
+    const fingerprint = createHash('sha256').update(JSON.stringify({
+      customerId: payload.customerId,
+      items: payload.items.map((i) => [i.productId, i.unitConfigId || null, i.quantity, i.unitPrice]).sort(),
+      payments: payload.payments.map((p) => [p.method.toLowerCase(), p.amount]).sort(),
+      discount: payload.discount || 0,
+      tax: payload.tax || 0,
+    })).digest('hex');
+    const pending = await prisma.approvalRequest.findFirst({
+      where: { shopId, requestedBy: userId, type: 'CREDIT_SALE', status: 'PENDING', fingerprint },
+    });
+    if (pending) {
+      throw { status: 409, code: 'APPROVAL_ALREADY_PENDING', message: 'Ombi hili tayari limetumwa na linasubiri idhini.' };
+    }
     const request = await prisma.approvalRequest.create({
       data: {
         shopId,
         type: 'CREDIT_SALE',
         status: 'PENDING',
         requestedBy: userId,
+        clientId,
+        fingerprint,
         payload: payload as unknown as object,
       },
     });
@@ -107,7 +142,7 @@ export class ApprovalService {
       shop.ownerId,
       shopId,
       'Ombi la idhini',
-      `${requester?.name ?? 'Mfanyakazi'} anaomba kuuza kwa deni: ${itemSummary}. Mteja ${customer.name}, kikomo TZS ${customer.creditLimit}, deni la sasa TZS ${customer.outstandingBalance}, mauzo haya TZS ${creditAmount}.`,
+      `${requester?.name ?? 'Mfanyakazi'} anaomba kuuza kwa deni: ${itemSummary}. Mteja ${customer.name}, kikomo TZS ${customer.creditLimit.toLocaleString()}, deni la sasa TZS ${customer.outstandingBalance.toLocaleString()}, mauzo haya TZS ${creditAmount.toLocaleString()}.`,
       { requestId: request.id, type: 'CREDIT_SALE' }
     );
 
@@ -117,6 +152,9 @@ export class ApprovalService {
   async createStockAdjustmentRequest(shopId: string, userId: string, data: Record<string, unknown>) {
     const productId = String(data.productId || '');
     const reason = String(data.reason || '').trim();
+    if (reason.toLowerCase() === 'opening stock') {
+      throw { status: 422, code: 'FORBIDDEN', message: 'Stoo ya mwanzo ni ya Mmiliki pekee' };
+    }
     if (!productId || !reason) {
       throw { status: 422, code: 'VALIDATION_ERROR', message: 'Product and reason are required' };
     }
@@ -143,11 +181,15 @@ export class ApprovalService {
         } as object,
       },
     });
+    await auditService.logDetailed({
+      shopId, userId, action: 'STOCK_ADJUSTMENT_REQUESTED', entity: 'Product', entityId: productId,
+      newValue: { productName: product.name, quantityChange: Number(data.quantityChange), reason },
+    });
     await this.notify(
       shop.ownerId,
       shopId,
       'Ombi la rekebisha stoo',
-      `${requester?.name ?? 'Mfanyakazi'} anaomba kubadilisha stock ya ${product.name} kwa ${Number(data.quantityChange) > 0 ? '+' : ''}${Number(data.quantityChange)} (${reason}).`,
+      `${requester?.name ?? 'Mfanyakazi'} anaomba kubadilisha stoo ya ${product.name} kwa ${Number(data.quantityChange) > 0 ? '+' : ''}${Number(data.quantityChange)} (${reason}).`,
       { requestId: request.id, type: 'STOCK_ADJUSTMENT' }
     );
     return request;
@@ -179,6 +221,8 @@ export class ApprovalService {
       where: { id },
       data: { status: 'REJECTED', decidedBy: ownerId, decidedAt: new Date(), note: note || null },
     });
+    const decider = await prisma.user.findUnique({ where: { id: ownerId }, select: { name: true } });
+    await this.markNotificationsDecided('requestId', id, 'REJECTED', decider?.name ?? 'Mmiliki', updated.decidedAt ?? new Date());
     await this.notify(
       request.requestedBy,
       shopId,
@@ -195,6 +239,8 @@ export class ApprovalService {
       data: { status: 'APPROVED', decidedBy: ownerId, decidedAt: new Date(), resultEntityId: saleId },
     });
     const type = updated.type;
+    const decider = await prisma.user.findUnique({ where: { id: ownerId }, select: { name: true } });
+    await this.markNotificationsDecided('requestId', id, 'APPROVED', decider?.name ?? 'Mmiliki', updated.decidedAt ?? new Date());
     await this.notify(
       updated.requestedBy,
       shopId,
@@ -216,7 +262,7 @@ export class ApprovalService {
       throw {
         status: 422,
         code: 'VALIDATION_ERROR',
-        message: `Kikomo kiwe angalau TZS ${minimum} ili kufidia deni la sasa na mauzo haya.`,
+        message: `Kikomo kiwe angalau TZS ${minimum.toLocaleString()} ili kufidia deni la sasa na mauzo haya.`,
       };
     }
     await prisma.customer.update({ where: { id: payload.customerId }, data: { creditLimit: limit } });
@@ -224,7 +270,7 @@ export class ApprovalService {
       request.requestedBy,
       shopId,
       'Kikomo kimeongezwa',
-      `Mmiliki ameongeza kikomo cha deni cha ${payload.customerName} hadi TZS ${limit}.`,
+      `Mmiliki ameongeza kikomo cha deni cha ${payload.customerName} hadi TZS ${limit.toLocaleString()}.`,
       { requestId: id, type: 'CREDIT_LIMIT', limit }
     );
     return { request, payload, ownerId };
@@ -237,6 +283,7 @@ export class ApprovalService {
       where: { id },
       data: { status: 'AUTO_REJECTED', note: reason, decidedAt: new Date() },
     });
+    await this.markNotificationsDecided('requestId', id, 'AUTO_REJECTED', 'Mfumo', new Date());
     await this.notify(
       request.requestedBy,
       request.shopId,
@@ -268,7 +315,7 @@ export class ApprovalService {
       if (insufficient) {
         await this.autoReject(
           request.id,
-          `Mauzo yamesitishwa kwa sababu stock ya ${insufficient.name || 'bidhaa'} imepungua kabla ya idhini. Tafadhali anzisha mauzo mapya kulingana na stock iliyobaki.`
+          `Mauzo yamesitishwa kwa sababu stoo ya ${insufficient.name || 'bidhaa'} imepungua kabla ya idhini. Tafadhali anzisha mauzo mapya kulingana na stoo iliyobaki.`
         );
       }
     }

@@ -25,11 +25,13 @@ export class CapitalService {
     const openings = sum('OPENING');
     const injections = sum('INJECTION');
     const drawings = sum('DRAWING');
+    const openingStock = txs.filter((t) => t.type === 'OPENING_STOCK').reduce((s, t) => s + t.amount, 0);
     return {
       openings,
       injections,
       drawings,
-      net: openings + injections - drawings,
+      net: openings + injections - drawings + openingStock,
+      openingStock,
       hasOpening: txs.some((t) => t.type === 'OPENING'),
     };
   }

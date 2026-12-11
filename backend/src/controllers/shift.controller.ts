@@ -207,8 +207,8 @@ export class ShiftController {
             data: {
               userId: shop.ownerId,
               shopId: shop.id,
-              title: 'Cash Discrepancy',
-              body: `Shift closed by ${cashier?.name ?? 'cashier'} with ${discrepancy > 0 ? 'overage' : 'shortage'} of ${currency} ${Math.abs(discrepancy).toLocaleString()}`,
+              title: 'Tofauti ya fedha',
+              body: `${cashier?.name ?? 'Mfanyakazi'} amefunga zamu akiwa na ${discrepancy > 0 ? 'ziada' : 'upungufu'} wa ${currency} ${Math.abs(discrepancy).toLocaleString('en-US')}`,
               type: 'cash_discrepancy',
             },
           });

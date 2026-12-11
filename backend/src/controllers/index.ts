@@ -103,6 +103,7 @@ export class SaleController {
         allowBelowCostOverride: req.body.allowBelowCostOverride === true,
         allowDiscountOverride: req.body.allowDiscountOverride === true,
         actorRole: req.user!.role,
+        actorName: (req.user as { name?: string }).name,
         actorPermissions: Array.from(permissions),
       });
       res.status(201).json({ success: true, data: sale, message: 'Sale completed', timestamp: new Date().toISOString() });
@@ -255,6 +256,31 @@ export class InventoryController {
         return;
       }
       const result = await inventoryService.adjustStock(req.params.id, shopId, req.user!.userId, req.body);
+      await auditService.logDetailed({
+        shopId,
+        userId: req.user!.userId,
+        action: 'STOCK_ADJUSTED',
+        entity: 'Product',
+        entityId: req.params.id,
+        newValue: { productName: result.productName, quantityChange: result.change, reason: req.body?.reason },
+      });
+      if (String(req.body?.reason || '').toLowerCase() === 'opening stock' && result.change > 0) {
+        const product = await prisma.product.findFirst({ where: { id: req.params.id, shopId }, select: { name: true, costPrice: true } });
+        if (product) {
+          const amount = Math.round(result.change * (product.costPrice || 0) * 100) / 100;
+          if (amount > 0) {
+            await prisma.ownerCapitalTransaction.create({
+              data: {
+                shopId,
+                userId: req.user!.userId,
+                type: 'OPENING_STOCK',
+                amount,
+                note: `Mtaji – stoo ya mwanzo: ${product.name} ${result.change} × ${product.costPrice}`,
+              },
+            });
+          }
+        }
+      }
       res.json({ success: true, data: result, message: 'Stock adjusted', timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }
@@ -611,6 +637,7 @@ export class ApprovalController {
 
   private async executeApproval(req: Request, request: Awaited<ReturnType<typeof approvalService.get>>) {
     const payload = request.payload as Record<string, unknown>;
+    const actor = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { name: true } });
     if (request.type === 'STOCK_ADJUSTMENT') {
       const result = await inventoryService.adjustStock(
         String(payload.productId),
@@ -623,6 +650,14 @@ export class ApprovalController {
           baseUnits: payload.baseUnits ? Number(payload.baseUnits) : undefined,
         }
       );
+      await auditService.logDetailed({
+        shopId: request.shopId,
+        userId: req.user!.userId,
+        action: 'STOCK_ADJUSTMENT_APPROVED',
+        entity: 'Product',
+        entityId: String(payload.productId),
+        newValue: { productName: payload.productName, quantityChange: payload.quantityChange, reason: payload.reason, approvedByName: actor?.name ?? null },
+      });
       await approvalService.revalidatePendingCreditSales(request.shopId);
       return result;
     }
@@ -648,6 +683,7 @@ export class ApprovalController {
         },
         {
           actorRole: 'BUSINESS_OWNER',
+          actorName: actor?.name,
           creditLimitOverride: true,
           allowDiscountOverride: true,
           allowBelowCostOverride: false,

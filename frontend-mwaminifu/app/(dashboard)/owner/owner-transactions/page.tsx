@@ -55,7 +55,7 @@ export default function OwnerTransactionsPage() {
   }, [activeShopId]);
 
   const typeLabel = (type: string) =>
-    type === 'OPENING' ? t('ownerOpening') : type === 'INJECTION' ? t('injections') : t('drawings');
+    type === 'OPENING' ? t('ownerOpening') : type === 'INJECTION' ? t('injections') : type === 'OPENING_STOCK' ? t('ownerOpeningStock') : t('drawings');
 
   const methodLabel = (method?: string | null) => {
     if (!method) return '-';
@@ -98,6 +98,7 @@ export default function OwnerTransactionsPage() {
         <>
           <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <StaggerItem><StatsCard title={t('ownerOpening')} value={formatCurrency(summary?.openings ?? 0)} tone="navy" icon={<Wallet size={20} />} /></StaggerItem>
+            <StaggerItem><StatsCard title={t('ownerOpeningStock')} value={formatCurrency(summary?.openingStock ?? 0)} tone="navy" icon={<Wallet size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('injections')} value={formatCurrency(summary?.injections ?? 0)} tone="teal" icon={<TrendingUp size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('drawings')} value={formatCurrency(summary?.drawings ?? 0)} tone="red" icon={<TrendingDown size={20} />} /></StaggerItem>
             <StaggerItem><StatsCard title={t('ownerNet')} value={formatCurrency(summary?.net ?? 0)} tone="gold" icon={<Scale size={20} />} /></StaggerItem>

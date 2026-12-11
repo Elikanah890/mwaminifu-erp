@@ -244,6 +244,7 @@ export const updateShopSettingsSchema = z.object({
   receiptFooter: z.string().optional(),
   taxNumber: z.string().optional(),
   printerSettings: z.record(z.unknown()).optional(),
+  expiryAlertDays: z.string().optional(),
 });
 
 export const updateAgentSchema = z.object({

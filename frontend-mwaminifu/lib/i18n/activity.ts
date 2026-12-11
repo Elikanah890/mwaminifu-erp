@@ -1,6 +1,6 @@
 import { AuditLogEntry } from '@/lib/types';
 import { formatCurrency } from '@/lib/format';
-import { auditActionLabel, expenseCategoryLabel } from '@/lib/i18n/labels';
+import { auditActionLabel, expenseCategoryLabel, damageTypeLabel, damageDecisionLabel } from '@/lib/i18n/labels';
 
 type Translator = (key: string) => string;
 
@@ -90,10 +90,23 @@ export function activitySentence(log: AuditLogEntry, t: Translator, locale: stri
       return sw
         ? `${name} amefuta gharama ya ${formatCurrency(amount)}${reasonPart}`
         : `${name} deleted an expense of ${formatCurrency(amount)}${reasonPart}`;
-    case 'PURCHASE_CREATED':
+    case 'PURCHASE_CREATED': {
+      const purchaseType = text(nv.type) || 'STOCK';
+      const description = text(nv.description);
+      if (purchaseType === 'ASSET') {
+        return sw
+          ? `${name} amenunua mali ya biashara${description ? `: ${description}` : ''} kwa ${formatCurrency(num(nv.total))}`
+          : `${name} purchased a business asset${description ? `: ${description}` : ''} for ${formatCurrency(num(nv.total))}`;
+      }
+      if (purchaseType === 'OTHER') {
+        return sw
+          ? `${name} amenunua manunuzi mengine${description ? `: ${description}` : ''} kwa ${formatCurrency(num(nv.total))}`
+          : `${name} recorded another purchase${description ? `: ${description}` : ''} for ${formatCurrency(num(nv.total))}`;
+      }
       return sw
         ? `${name} amenunua bidhaa ${items || ''} kwa ${formatCurrency(num(nv.total))}${supplier ? ` kutoka kwa ${supplier}` : ''}`
         : `${name} purchased ${items || 'items'} for ${formatCurrency(num(nv.total))}${supplier ? ` from ${supplier}` : ''}`;
+    }
     case 'PURCHASE_RECEIVED':
       return sw ? `${name} amepokea bidhaa zilizonunuliwa` : `${name} received purchased goods`;
     case 'PURCHASE_CANCELLED':
@@ -149,6 +162,43 @@ export function activitySentence(log: AuditLogEntry, t: Translator, locale: stri
       return sw
         ? `${name} ameidhinisha kuuza chini ya bei ya kununua${receiptPart}`
         : `${name} approved a sale below cost${receiptPart}`;
+    case 'STOCK_ADJUSTMENT_REQUESTED':
+      return sw
+        ? `${name} ameomba kurekebisha stoo: ${text(nv.productName)} ${num(nv.quantityChange) > 0 ? '+' : ''}${num(nv.quantityChange)} (${text(nv.reason)})`
+        : `${name} requested a stock adjustment: ${text(nv.productName)} ${num(nv.quantityChange) > 0 ? '+' : ''}${num(nv.quantityChange)} (${text(nv.reason)})`;
+    case 'STOCK_ADJUSTMENT_APPROVED':
+      return sw
+        ? `${name} ameidhinisha kurekebisha stoo: ${text(nv.productName)} ${num(nv.quantityChange) > 0 ? '+' : ''}${num(nv.quantityChange)} (${text(nv.reason)})`
+        : `${name} approved a stock adjustment: ${text(nv.productName)} ${num(nv.quantityChange) > 0 ? '+' : ''}${num(nv.quantityChange)} (${text(nv.reason)})`;
+    case 'STOCK_ADJUSTED':
+      return sw
+        ? `${name} amerekebisha stoo: ${text(nv.productName)} ${num(nv.quantityChange) > 0 ? '+' : ''}${num(nv.quantityChange)} (${text(nv.reason)})`
+        : `${name} adjusted stock: ${text(nv.productName)} ${num(nv.quantityChange) > 0 ? '+' : ''}${num(nv.quantityChange)} (${text(nv.reason)})`;
+    case 'DAMAGE_REPORTED': {
+      const productName = text(nv.productName ?? nv.name);
+      return sw
+        ? `${name} ameripoti uharibifu: ${productName} ${num(nv.quantity)} (${damageTypeLabel(locale, text(nv.damageType))}), hasara ${formatCurrency(num(nv.loss))}`
+        : `${name} reported damage: ${productName} ${num(nv.quantity)} (${damageTypeLabel(locale, text(nv.damageType))}), loss ${formatCurrency(num(nv.loss))}`;
+    }
+    case 'DAMAGE_DECIDED': {
+      const productName = text(nv.productName);
+      const decision = text(nv.decision);
+      if (decision === 'REJECT') {
+        return sw
+          ? `${name} amekataa ripoti ya uharibifu: ${productName} ${num(nv.quantity)}`
+          : `${name} rejected the damage report: ${productName} ${num(nv.quantity)}`;
+      }
+      return sw
+        ? `${name} ameidhinisha ${damageDecisionLabel(locale, decision)}: ${productName} ${num(nv.quantity)}, ${formatCurrency(num(nv.loss))}`
+        : `${name} approved ${damageDecisionLabel(locale, decision)}: ${productName} ${num(nv.quantity)}, ${formatCurrency(num(nv.loss))}`;
+    }
+    case 'CREDIT_LIMIT_OVERRIDE': {
+      const approvedBy = text(nv.approvedByName) || name;
+      const requestedBy = text(nv.requestedByName) || name;
+      return sw
+        ? `${approvedBy} ameidhinisha mauzo ya deni zaidi ya kikomo: ${customer || 'mteja'}, ${formatCurrency(num(nv.creditAmount))} (ombi la ${requestedBy})`
+        : `${approvedBy} approved a credit sale above the limit: ${customer || 'customer'}, ${formatCurrency(num(nv.creditAmount))} (requested by ${requestedBy})`;
+    }
     case 'EXPENSE_CATEGORY_CREATED':
       return sw
         ? `${name} ameongeza kategoria ya gharama ${text(nv.nameSw || nv.nameEn)}`

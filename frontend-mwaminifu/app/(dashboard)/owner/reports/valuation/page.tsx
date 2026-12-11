@@ -107,7 +107,7 @@ export default function ValuationReportPage() {
                 {(data?.assets ?? []).map((a) => (
                   <div key={a.name}>
                     <div className="flex justify-between text-sm mb-1">
-                      <span className="font-medium text-foreground">{a.name === 'stock' ? t('stockValue') : a.name === 'cash' ? t('cashBalance') : a.name === 'credit' ? t('receivables') : a.label}</span>
+                      <span className="font-medium text-foreground">{a.name === 'stock' ? t('stockValue') : a.name === 'cash' ? t('cashBalance') : a.name === 'credit' ? t('receivables') : a.name === 'businessAssets' ? t('businessAssets') : a.label}</span>
                       <span className="text-secondary font-semibold">{formatCurrency(a.amount)}</span>
                     </div>
                     <div className="h-3 bg-muted-2 rounded-full overflow-hidden">

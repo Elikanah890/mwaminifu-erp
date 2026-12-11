@@ -1,0 +1,1 @@
+ALTER TABLE "ShopSettings" ADD COLUMN "expiryAlertDays" TEXT NOT NULL DEFAULT '30,7';

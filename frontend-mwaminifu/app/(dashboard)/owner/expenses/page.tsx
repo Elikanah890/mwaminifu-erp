@@ -56,6 +56,7 @@ export default function OwnerExpensesPage() {
     const params = new URLSearchParams();
     if (from) params.set('from', from);
     if (to) params.set('to', to);
+    params.set('period', period);
     const qs = params.toString() ? `?${params.toString()}` : '';
     apiClient.get<Expense[]>(`/shops/${activeShopId}/expenses?limit=200${qs}`)
       .then((res) => setExpenses(res.data ?? []))
@@ -69,7 +70,7 @@ export default function OwnerExpensesPage() {
     setTo(eatDateInput(range.to));
   }, []);
 
-  useEffect(() => { load();   }, [activeShopId, from, to]);
+  useEffect(() => { load();   }, [activeShopId, from, to, period]);
 
   const changePeriod = (next: ReportPeriod) => {
     setPeriod(next);

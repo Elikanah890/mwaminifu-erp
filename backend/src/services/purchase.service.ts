@@ -119,6 +119,15 @@ export class PurchaseService {
       if (items.length === 0) {
         throw { status: 422, code: 'VALIDATION_ERROR', message: 'Stock purchase needs at least one product' };
       }
+      const expiryProducts = await prisma.product.findMany({
+        where: { shopId, id: { in: items.map((i) => i.productId) }, hasExpiry: true },
+        select: { id: true, name: true },
+      });
+      const expiryNames = new Map(expiryProducts.map((p) => [p.id, p.name]));
+      const missingExpiry = items.find((i) => expiryNames.has(i.productId) && !i.expiryDate);
+      if (missingExpiry) {
+        throw { status: 422, code: 'VALIDATION_ERROR', message: `Tarehe ya kuisha muda ni lazima kwa ${expiryNames.get(missingExpiry.productId)}` };
+      }
       const purchase = await this.createPurchase(shopId, userId, {
         supplierId: data.supplierId,
         invoiceNo: data.invoiceNo,
@@ -421,6 +430,24 @@ export class PurchaseService {
           },
         });
 
+        if (item.expiryDate) {
+          const settings = await tx.shopSettings.findUnique({ where: { shopId: purchase.shopId }, select: { expiryAlertDays: true } });
+          const thresholds = String(settings?.expiryAlertDays || '30,7').split(',').map((v) => Number(v.trim())).filter((v) => v > 0);
+          const days = Math.ceil((new Date(item.expiryDate).getTime() - Date.now()) / (24 * 60 * 60 * 1000));
+          if (thresholds.some((threshold) => days <= threshold)) {
+            const shop = await tx.shop.findUnique({ where: { id: purchase.shopId }, select: { ownerId: true } });
+            if (shop?.ownerId) {
+              await tx.notification.create({
+                data: {
+                  userId: shop.ownerId, shopId: purchase.shopId, type: 'EXPIRY',
+                  title: 'Bidhaa inakaribia kuisha muda',
+                  body: `${product.name} ${requestedBase} itaisha muda baada ya siku ${Math.max(0, days)} (TZS ${Math.round(requestedBase * averageCost)}).`,
+                  data: { type: 'EXPIRY', productId, expiryDate: item.expiryDate },
+                },
+              });
+            }
+          }
+        }
         item.receivedQuantity = (item.receivedQuantity || 0) + requestedBase / purchaseBaseUnits;
       }
 

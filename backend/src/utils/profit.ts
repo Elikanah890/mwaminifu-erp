@@ -29,9 +29,9 @@ export interface ProfitSummary {
   netMargin: number;
 }
 
-export function computeProfitSummary(revenue: number, cogs: number, expenses: number): ProfitSummary {
+export function computeProfitSummary(revenue: number, cogs: number, expenses: number, stockLosses: number = 0): ProfitSummary {
   const grossProfit = revenue - cogs;
-  const netProfit = grossProfit - expenses;
+  const netProfit = grossProfit - expenses - stockLosses;
   return {
     revenue,
     cogs,

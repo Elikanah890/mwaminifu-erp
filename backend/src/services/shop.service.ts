@@ -425,6 +425,12 @@ export class ShopService {
       topCustomerId ? prisma.customer.findUnique({ where: { id: topCustomerId }, select: { name: true } }) : null,
       bestProductId ? prisma.product.findUnique({ where: { id: bestProductId }, select: { name: true } }) : null,
     ]);
+    const businessAssets = await prisma.businessAsset.aggregate({ where: { shopId }, _sum: { amount: true } });
+    const expiringSoon = await prisma.product.count({
+      where: {
+        shopId, isActive: true, hasExpiry: true, expiryDate: { not: null, lte: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
+      },
+    });
     const monthStockLoss = await prisma.damageReport.aggregate({
       where: { shopId, status: 'APPROVED', decidedAt: { gte: monthStart } },
       _sum: { lossAmount: true },
@@ -488,6 +494,8 @@ export class ShopService {
       comparisons,
       monthGlance,
       monthStockLoss: monthStockLoss._sum.lossAmount || 0,
+      expiringSoon,
+      businessAssets: businessAssets._sum.amount || 0,
       range,
     };
   }

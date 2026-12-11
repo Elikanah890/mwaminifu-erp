@@ -184,13 +184,14 @@ export default function PosScreen({ shopId }: { shopId: string }) {
   const [quickView, setQuickView] = useState<Record<string, unknown> | null>(null);
   const [creditLimitOpen, setCreditLimitOpen] = useState(false);
   const [creditLimitDraft, setCreditLimitDraft] = useState('');
-  const [creditLimitContext, setCreditLimitContext] = useState<{ customerId: string; name: string; debt: number; creditAmount: number } | null>(null);
+  const [creditLimitContext, setCreditLimitContext] = useState<{ customerId: string; name: string; debt: number; creditAmount: number; limit: number } | null>(null);
   const [savingLimit, setSavingLimit] = useState(false);
   const creditLimitOverrideRef = useRef<{ customerId: string; limit: number } | null>(null);
   const [belowCostOpen, setBelowCostOpen] = useState(false);
   const [belowCostLoss, setBelowCostLoss] = useState(0);
   const allowBelowCostRef = useRef(false);
   const ownerCreditOverrideRef = useRef(false);
+  const creditRequestClientIdRef = useRef<string | null>(null);
   const [creditExceededOpen, setCreditExceededOpen] = useState(false);
   const [creditExceededContext, setCreditExceededContext] = useState<{ customerId: string; name: string; limit: number; debt: number; creditAmount: number } | null>(null);
   const [sendingRequest, setSendingRequest] = useState(false);
@@ -509,7 +510,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
           toast(t('creditNoLimitEmployee'), 'error');
           return;
         }
-        setCreditLimitContext({ customerId, name: customer.name, debt, creditAmount });
+        setCreditLimitContext({ customerId, name: customer.name, debt, creditAmount, limit });
         setCreditLimitDraft(String(Math.ceil(debt + creditAmount)));
         setCreditLimitOpen(true);
         return;
@@ -518,6 +519,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
           ownerCreditOverrideRef.current = false;
           overrideCreditLimit = true;
         } else {
+          if (!isOwner) creditRequestClientIdRef.current = creditRequestClientIdRef.current || (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
           setCreditExceededContext({ customerId, name: customer.name, limit, debt, creditAmount });
           setCreditExceededOpen(true);
           return;
@@ -641,6 +643,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
     try {
       const effectivePayments = payments.length > 0 ? payments : [{ method: payMethod, amount: Number(payAmount) || totals.total }];
       await apiClient.post(`/shops/${shopId}/sales/credit-request`, {
+        clientId: creditRequestClientIdRef.current || undefined,
         customerId: creditExceededContext.customerId,
         items: cart.map((i) => ({
           productId: i.product.id,
@@ -655,6 +658,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
         payments: effectivePayments,
       });
       toast(t('creditRequestSent'), 'success');
+      creditRequestClientIdRef.current = null;
       setCreditExceededOpen(false);
       setCreditExceededContext(null);
       setCart([]);
@@ -663,7 +667,11 @@ export default function PosScreen({ shopId }: { shopId: string }) {
       setCustomerId('');
       setQuickView(null);
     } catch (err) {
-      toast(errorMessage(err), 'error');
+      if (err instanceof ApiErrorException && err.code === 'APPROVAL_ALREADY_PENDING') {
+        toast(t('approvalAlreadyPending'), 'error');
+      } else {
+        toast(errorMessage(err), 'error');
+      }
     } finally {
       setSendingRequest(false);
     }
@@ -946,7 +954,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
               <p className="mt-1 text-[11px] text-subtle-foreground">{t('maxDiscountForSale')}: {formatCurrency(maxDiscountAllowed)}</p>
               {discountBelowCostItem && (
                 <p className="mt-1 text-[11px] font-semibold text-danger">
-                  {t('discountBelowCostWarning').replace('{price}', formatCurrency(effectiveUnitAfterDiscount(discountBelowCostItem)))}
+                  {isOwner ? t('discountBelowCostOwner').replace('{loss}', formatCurrency((unitCostOf(discountBelowCostItem) - effectiveUnitAfterDiscount(discountBelowCostItem)) * discountBelowCostItem.quantity)) : t('discountBelowCostWarning').replace('{price}', formatCurrency(effectiveUnitAfterDiscount(discountBelowCostItem)))}
                 </p>
               )}
             </div>
@@ -1095,6 +1103,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
                       name: creditExceededContext.name,
                       debt: creditExceededContext.debt,
                       creditAmount: creditExceededContext.creditAmount,
+                      limit: creditExceededContext.limit,
                     });
                     setCreditLimitDraft(String(Math.ceil(creditExceededContext.debt + creditExceededContext.creditAmount)));
                     setCreditExceededOpen(false);
@@ -1140,7 +1149,7 @@ export default function PosScreen({ shopId }: { shopId: string }) {
       <Modal open={creditLimitOpen} title={t('setCreditLimitTitle')} onClose={() => setCreditLimitOpen(false)}>
         {creditLimitContext && (
           <div className="space-y-4">
-            <p className="text-sm text-foreground">{t('creditNoLimitOwnerBody')}</p>
+            <p className="text-sm text-foreground">{creditLimitContext.limit > 0 ? t('creditLimitCurrent').replace('{customer}', creditLimitContext.name).replace('{limit}', formatCurrency(creditLimitContext.limit)) : t('creditNoLimitOwnerBody')}</p>
             <div className="rounded-lg bg-muted p-3 text-sm">
               <div className="flex justify-between py-1"><span className="text-muted-foreground">{t('customer')}</span><span className="font-semibold">{creditLimitContext.name}</span></div>
               <div className="flex justify-between py-1"><span className="text-muted-foreground">{t('outstandingCredit')}</span><span>{formatCurrency(creditLimitContext.debt)}</span></div>

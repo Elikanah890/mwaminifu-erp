@@ -40,6 +40,7 @@ export class SaleService {
       allowDiscountOverride?: boolean;
       skipApprovalRevalidation?: boolean;
       actorRole?: string;
+      actorName?: string;
       actorPermissions?: string[];
     } = {}
   ) {
@@ -646,6 +647,7 @@ export class SaleService {
           excess: overrideDetails.excess,
           receiptNumber: sale.receiptNumber,
           approvedBy: userId,
+          approvedByName: opts.actorName ?? null,
           approvedAt: new Date().toISOString(),
         },
       });

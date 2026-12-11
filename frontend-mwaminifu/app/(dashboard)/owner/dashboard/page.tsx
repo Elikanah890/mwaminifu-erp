@@ -192,10 +192,11 @@ export default function OwnerDashboardPage() {
                 <Building2 size={14} /> {t('businessValuation')}
               </p>
               <p className="mt-2 text-4xl font-bold tabular-nums text-secondary">{formatCurrency(dash?.netBusinessValue ?? 0)}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{t('netBusinessValue')} = {t('stockValue')} + {t('cashBalance')} + {t('customerCreditReceivable')} − {t('payables')} − {t('businessLoansOutstanding')}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{t('netBusinessValue')} = {t('stockValue')} + {t('cashBalance')} + {t('customerCreditReceivable')} + {t('businessAssets')} − {t('payables')} − {t('businessLoansOutstanding')}</p>
             </div>
             <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm sm:grid-cols-5 lg:min-w-[520px]">
               <Metric label={t('stockValue')} value={formatCurrency(dash?.stockValue ?? inventory?.summary.totalValue ?? 0)} />
+                <Metric label={t('businessAssets')} value={formatCurrency(dash?.businessAssets ?? 0)} />
               <Metric label={t('cashBalance')} value={formatCurrency(dash?.cashBalance ?? 0)} />
               <Metric label={t('customerCreditReceivable')} value={formatCurrency(dash?.customerCreditReceivable ?? 0)} />
               <Metric label={t('payables')} value={formatCurrency(dash?.supplierPayables ?? 0)} negative />
@@ -250,6 +251,7 @@ export default function OwnerDashboardPage() {
         <StaggerItem><StatsCard title={t('todaysExpenses')} value={formatCurrency(dash?.todayExpenses ?? 0)} tone="red" icon={<Receipt size={20} />} trend={cmp ? { value: cmp.expenses.yesterday, label: t('vsYesterday') } : undefined} href="/owner/expenses" /></StaggerItem>
         <StaggerItem><StatsCard title={t('lowStock')} value={formatNumber(dash?.lowStockItems ?? lowStock.length)} tone="red" icon={<AlertTriangle size={20} />} sub={t('belowReorderLevel')} href="/owner/stock" /></StaggerItem>
         <StaggerItem><StatsCard title={t('stockLosses')} value={formatCurrency(dash?.monthStockLoss ?? 0)} tone="red" icon={<AlertTriangle size={20} />} sub={t('thisMonth')} href="/owner/reports/stock-losses" /></StaggerItem>
+        <StaggerItem><StatsCard title={t('expiringSoon')} value={formatNumber(dash?.expiringSoon ?? 0)} tone="red" icon={<AlertTriangle size={20} />} sub={t('products')} href="/owner/inventory" /></StaggerItem>
       </Stagger>
 
       {/* Sales Trend */}

@@ -48,7 +48,7 @@ export class FinancialsService {
       }),
     ]);
     const capitalNet = capital.reduce(
-      (sum, tx) => sum + (tx.type === 'DRAWING' ? -tx.amount : tx.amount),
+      (sum, tx) => sum + (tx.type === 'OPENING_STOCK' ? 0 : tx.type === 'DRAWING' ? -tx.amount : tx.amount),
       0
     );
     return (cash._sum.amount || 0) + capitalNet;

@@ -566,7 +566,7 @@ export class InventoryService {
       orderBy: { expiryDate: 'asc' },
     });
     const now = Date.now();
-    return products
+    const mapped = products
       .map((product) => {
         const expiry = new Date(product.expiryDate as Date).getTime();
         const daysLeft = Math.ceil((expiry - now) / (24 * 60 * 60 * 1000));
@@ -582,6 +582,38 @@ export class InventoryService {
         };
       })
       .filter((product) => product.expired || product.daysLeft <= product.warnDays);
+
+    if (mapped.length > 0) {
+      const shop = await prisma.shop.findUnique({ where: { id: shopId }, select: { ownerId: true } });
+      if (shop?.ownerId) {
+        for (const item of mapped) {
+          const existing = await prisma.notification.findFirst({
+            where: {
+              shopId,
+              userId: shop.ownerId,
+              type: 'EXPIRY',
+              createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+              data: { path: ['productId'], equals: item.id },
+            },
+          });
+          if (!existing) {
+            await prisma.notification.create({
+              data: {
+                userId: shop.ownerId,
+                shopId,
+                type: 'EXPIRY',
+                title: item.expired ? 'Bidhaa imeisha muda' : 'Bidhaa inakaribia kuisha muda',
+                body: item.expired
+                  ? `${item.name} ${item.stock} imeisha muda na inasubiri uamuzi.`
+                  : `${item.name} ${item.stock} itaisha muda baada ya siku ${item.daysLeft} (TZS ${Math.round(item.lossValue).toLocaleString('en-US')}).`,
+                data: { type: 'EXPIRY', productId: item.id, expiryDate: item.expiryDate },
+              },
+            });
+          }
+        }
+      }
+    }
+    return mapped;
   }
   async adjustStock(productId: string, shopId: string, userId: string, data: { clientId?: string; quantityChange: number; reason: string; unitConfigId?: string; baseUnits?: number }) {
     const result = await prisma.$transaction(async (tx) => {
