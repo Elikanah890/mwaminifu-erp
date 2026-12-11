@@ -439,7 +439,8 @@ export default function OwnerExpensesPage() {
               <option value="">—</option>
               {peopleOptions?.employees.length ? <optgroup label={t('employees')}>{peopleOptions.employees.map((p) => <option key={`EMPLOYEE:${p.id}`} value={`EMPLOYEE:${p.id}`}>{p.name}</option>)}</optgroup> : null}
               {peopleOptions?.suppliers.length ? <optgroup label={t('suppliers')}>{peopleOptions.suppliers.map((p) => <option key={`SUPPLIER:${p.id}`} value={`SUPPLIER:${p.id}`}>{p.name}</option>)}</optgroup> : null}
-              {peopleOptions?.contacts.length ? <optgroup label={t('others')}>{peopleOptions.contacts.map((p) => <option key={`CONTACT:${p.id}`} value={`CONTACT:${p.id}`}>{p.name}</option>)}</optgroup> : null}
+              {peopleOptions?.contacts.filter((p) => p.type === 'LENDER').length ? <optgroup label={t('lenders')}>{peopleOptions.contacts.filter((p) => p.type === 'LENDER').map((p) => <option key={`CONTACT:${p.id}`} value={`CONTACT:${p.id}`}>{p.name}</option>)}</optgroup> : null}
+              {peopleOptions?.contacts.filter((p) => p.type !== 'LENDER').length ? <optgroup label={t('others')}>{peopleOptions.contacts.filter((p) => p.type !== 'LENDER').map((p) => <option key={`CONTACT:${p.id}`} value={`CONTACT:${p.id}`}>{p.name}</option>)}</optgroup> : null}
             </select>
           </div>
           <button type="submit" disabled={submitting} className="btn-navy w-full">{submitting ? t('loading') : t('save')}</button>

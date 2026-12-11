@@ -123,7 +123,7 @@ export default function StockPage() {
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-foreground truncate">{p.name}</p>
                     <p className="text-xs text-subtle-foreground">{t('reorderLevel')}: {p.reorderLevel} · {t('stock')}: {formatNumber(p.stock)}</p>
-                    <p className="text-xs text-subtle-foreground">{t('lastSupplier')}: {p.lastSupplierName || '—'} · {t('lastPrice')}: {formatCurrency(p.lastUnitCost)}</p>
+                    <p className="text-xs text-subtle-foreground">{t('lastSupplier')}: {p.lastSupplierName || '—'} · {t('lastPrice')}: {formatCurrency(p.lastUnitCost)} · {t('averageCostPrice')}: {formatCurrency(p.averageUnitCost)}</p>
                     <p className="text-xs text-subtle-foreground">{t('suggestedQty')}: {p.suggestedQty} · {t('estimatedCost')}: {formatCurrency(p.estimatedCost)}</p>
                   </div>
                   <div className="flex flex-col items-end gap-1">

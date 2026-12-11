@@ -63,6 +63,15 @@ export default function OwnerTransactionsPage() {
     return true;
   });
 
+  const periodTotals = filteredTransactions.reduce((acc, tx) => {
+    if (tx.type === 'INJECTION') acc.injections += Number(tx.amount || 0);
+    else if (tx.type === 'DRAWING') acc.drawings += Number(tx.amount || 0);
+    else if (tx.type === 'OPENING') acc.openings += Number(tx.amount || 0);
+    else if (tx.type === 'OPENING_STOCK') acc.openingStock += Number(tx.amount || 0);
+    return acc;
+  }, { injections: 0, drawings: 0, openings: 0, openingStock: 0 });
+  const periodNet = periodTotals.openings + periodTotals.openingStock + periodTotals.injections - periodTotals.drawings;
+
   const typeLabel = (type: string) =>
     type === 'OPENING' ? t('ownerOpening') : type === 'INJECTION' ? t('injections') : type === 'OPENING_STOCK' ? t('ownerOpeningStock') : t('drawings');
 
@@ -118,6 +127,15 @@ export default function OwnerTransactionsPage() {
             <div><label className="block text-xs font-medium mb-1">{t('to')}</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="input-field" /></div>
             <button onClick={() => { setFrom(''); setTo(''); }} className="btn-outline">{t('allTime')}</button>
           </div>
+
+          {(from || to) && (
+            <div className="surface-card p-4 mb-6 flex flex-wrap gap-6 text-sm">
+              <span>{t('periodSummary')}:</span>
+              <span>{t('injections')}: <strong className="text-secondary">{formatCurrency(periodTotals.injections)}</strong></span>
+              <span>{t('drawings')}: <strong className="text-danger">{formatCurrency(periodTotals.drawings)}</strong></span>
+              <span>{t('ownerNet')}: <strong className="text-primary">{formatCurrency(periodNet)}</strong></span>
+            </div>
+          )}
 
           {isOwner && (
             <Reveal className="mb-6">

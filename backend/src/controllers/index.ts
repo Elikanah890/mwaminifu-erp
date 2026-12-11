@@ -887,6 +887,8 @@ export class SyncController {
 export class NotificationController {
   async list(req: Request, res: Response, next: NextFunction) {
     try {
+      const { notificationService } = await import('../services/notification.service');
+      await notificationService.syncLowStockAlerts(req.user!.userId, req.user!.role).catch(() => {});
       const notifications = await prisma.notification.findMany({
         where: { userId: req.user!.userId },
         orderBy: { createdAt: 'desc' },

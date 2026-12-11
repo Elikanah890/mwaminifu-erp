@@ -57,7 +57,7 @@ export default function NotificationBell({ role, shopId }: { role: string; shopI
   const decidedItems = items.filter((n) => approvalTypes.includes(String(n.data?.type || '')) && isDecided(n));
   const otherItems = items.filter((n) => !approvalTypes.includes(String(n.data?.type || '')));
   const orderedItems = [...pendingItems, ...decidedItems, ...otherItems];
-  const unread = pendingItems.length;
+  const unread = items.filter((n) => !n.isRead).length;
 
   const markRead = async (id: string) => {
     await apiClient.put(`/notifications/${id}/read`).catch(() => {});

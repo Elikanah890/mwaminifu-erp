@@ -5,9 +5,9 @@ import Link from 'next/link';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { ShopDashboard, Product, SaleListItem, InventoryReport, CreditReport } from '@/lib/types';
+import { ShopDashboard, ReorderSuggestion, SaleListItem, InventoryReport, CreditReport } from '@/lib/types';
 import { localizeChartLabel } from '@/lib/i18n/chart';
-import { formatCurrency, formatNumber, formatDateTime, errorMessage, formatStockWithUnits } from '@/lib/format';
+import { formatCurrency, formatNumber, formatDateTime, errorMessage } from '@/lib/format';
 import { statusLabel } from '@/lib/i18n/labels';
 import { saleProductNames, saleItemCount } from '@/lib/sale-summary';
 import StatsCard from '@/components/StatsCard';
@@ -63,7 +63,7 @@ export default function OwnerDashboardPage() {
   const { activeShop, activeShopId, loading: shopLoading } = useShop();
   const { t } = useI18n();
   const [dash, setDash] = useState<ShopDashboard | null>(null);
-  const [lowStock, setLowStock] = useState<Product[]>([]);
+  const [lowStock, setLowStock] = useState<ReorderSuggestion[]>([]);
   const [recent, setRecent] = useState<SaleListItem[]>([]);
   const [inventory, setInventory] = useState<InventoryReport | null>(null);
   const [credit, setCredit] = useState<CreditReport | null>(null);
@@ -87,7 +87,7 @@ export default function OwnerDashboardPage() {
     try {
       const [dashRes, lowRes, recentRes, invRes, creditRes] = await Promise.all([
         apiClient.get<ShopDashboard>(`/shops/${activeShopId}/dashboard?${qs.toString()}`),
-        apiClient.get<Product[]>(`/shops/${activeShopId}/products/low-stock`),
+        apiClient.get<ReorderSuggestion[]>(`/shops/${activeShopId}/products/reorder-suggestions`),
         apiClient.get<SaleListItem[]>(`/shops/${activeShopId}/sales?limit=6`),
         apiClient.get<InventoryReport>(`/shops/${activeShopId}/reports/inventory`),
         apiClient.get<CreditReport>(`/shops/${activeShopId}/reports/credit`),
@@ -305,9 +305,14 @@ export default function OwnerDashboardPage() {
                 <li key={p.id} className="py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-foreground truncate">{p.name}</p>
-                    <p className="text-xs text-subtle-foreground">{t('reorderLevel')}: {p.reorderLevel}</p>
+                    <p className="text-xs text-subtle-foreground">{t('reorderLevel')}: {p.reorderLevel} · {t('stock')}: {formatNumber(p.stock)}</p>
+                    <p className="text-xs text-subtle-foreground">{t('lastSupplier')}: {p.lastSupplierName || '—'} · {t('lastPrice')}: {formatCurrency(p.lastUnitCost)} · {t('averageCostPrice')}: {formatCurrency(p.averageUnitCost)}</p>
+                    <p className="text-xs text-subtle-foreground">{t('suggestedQty')}: {p.suggestedQty}</p>
                   </div>
-                  <Pill tone="red">{formatStockWithUnits(p)}</Pill>
+                  <div className="flex flex-col items-end gap-1">
+                    <Pill tone="red">{formatNumber(p.stock)}</Pill>
+                    <Link href={`/owner/purchases?productId=${p.id}&qty=${p.suggestedQty}${p.lastSupplierId ? `&supplierId=${p.lastSupplierId}` : ''}`} className="btn-teal text-xs px-2 py-1">{t('buy')}</Link>
+                  </div>
                 </li>
               ))}
             </ul>

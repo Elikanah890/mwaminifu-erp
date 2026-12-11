@@ -2,6 +2,8 @@ import logger from '../utils/logger.util';
 import { env, isProduction } from '../config/env';
 import prisma from '../config/database';
 
+const lowStockSweepAt = new Map<string, number>();
+
 export class NotificationService {
   /**
    * Deliver a push notification to a user's registered device.
@@ -59,6 +61,43 @@ export class NotificationService {
     } catch (err) {
       logger.error(`fcm.failed userId=${userId} error=${err instanceof Error ? err.message : String(err)}`);
       return false;
+    }
+  }
+
+  /**
+   * Ensure the owner's bell has an alert for every product currently at or
+   * below its reorder level. Runs at most once every 10 minutes per owner.
+   */
+  async syncLowStockAlerts(userId: string, role: string) {
+    if (role !== 'BUSINESS_OWNER') return;
+    const now = Date.now();
+    const last = lowStockSweepAt.get(userId) || 0;
+    if (now - last < 10 * 60 * 1000) return;
+    lowStockSweepAt.set(userId, now);
+    const shops = await prisma.shop.findMany({ where: { ownerId: userId }, select: { id: true } });
+    for (const shop of shops) {
+      const products = await prisma.product.findMany({
+        where: { shopId: shop.id, isActive: true, isService: false, stockQuantity: { lte: prisma.product.fields.reorderLevel } },
+        select: { id: true, name: true, stockQuantity: true, reorderLevel: true, unit: true },
+      });
+      for (const product of products) {
+        const existing = await prisma.notification.findFirst({
+          where: {
+            shopId: shop.id, userId, type: 'LOW_STOCK',
+            createdAt: { gte: new Date(now - 24 * 60 * 60 * 1000) },
+            data: { path: ['productId'], equals: product.id },
+          },
+        });
+        if (existing) continue;
+        await prisma.notification.create({
+          data: {
+            userId, shopId: shop.id, type: 'LOW_STOCK',
+            title: 'Bidhaa imefikia kiwango cha kuagiza',
+            body: `${product.name} imebaki ${product.stockQuantity} ${product.unit || ''} (kiwango ${product.reorderLevel}).`,
+            data: { type: 'LOW_STOCK', productId: product.id, stock: product.stockQuantity, reorderLevel: product.reorderLevel },
+          },
+        });
+      }
     }
   }
 

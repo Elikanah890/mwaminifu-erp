@@ -173,21 +173,34 @@ export class InventoryService {
       take: 200,
     });
     const lastByProduct = new Map<string, { supplierId: string | null; supplierName: string | null; unitCost: number; date: Date }>();
+    const averageByProduct = new Map<string, { cost: number; qty: number }>();
+    const targetIds = new Set(products.map((p) => p.id));
     for (const purchase of purchases) {
       const items = Array.isArray(purchase.items) ? purchase.items as Array<Record<string, unknown>> : [];
       for (const item of items) {
         const productId = String(item.productId || '');
-        if (!productId || lastByProduct.has(productId)) continue;
-        lastByProduct.set(productId, {
-          supplierId: purchase.supplierId,
-          supplierName: purchase.supplier?.name || null,
-          unitCost: Number(item.unitCost || 0),
-          date: purchase.date,
-        });
+        if (!productId || !targetIds.has(productId)) continue;
+        if (!lastByProduct.has(productId)) {
+          lastByProduct.set(productId, {
+            supplierId: purchase.supplierId,
+            supplierName: purchase.supplier?.name || null,
+            unitCost: Number(item.unitCost || 0),
+            date: purchase.date,
+          });
+        }
+        const qty = Number(item.quantity || 0);
+        if (qty > 0) {
+          const acc = averageByProduct.get(productId) || { cost: 0, qty: 0 };
+          acc.cost += Number(item.unitCost || 0) * qty;
+          acc.qty += qty;
+          averageByProduct.set(productId, acc);
+        }
       }
     }
     return products.map((product) => {
       const last = lastByProduct.get(product.id);
+      const avg = averageByProduct.get(product.id);
+      const averageUnitCost = avg && avg.qty > 0 ? Math.round((avg.cost / avg.qty) * 100) / 100 : Number(product.costPrice || 0);
       const stock = Number(product.stockQuantity || 0);
       const reorderLevel = Number(product.reorderLevel || 0);
       const suggestedQty = Math.max(1, Math.ceil(Math.max(reorderLevel * 2, 10) - stock));
@@ -202,6 +215,7 @@ export class InventoryService {
         lastSupplierId: last?.supplierId || null,
         lastSupplierName: last?.supplierName || null,
         lastUnitCost: last?.unitCost || Number(product.costPrice || 0),
+        averageUnitCost,
         lastPurchaseDate: last?.date || null,
         suggestedQty,
         estimatedCost: Math.round(suggestedQty * Number(last?.unitCost || product.costPrice || 0) * 100) / 100,

@@ -1240,6 +1240,7 @@ export interface ReorderSuggestion {
   lastSupplierId?: string | null;
   lastSupplierName?: string | null;
   lastUnitCost: number;
+  averageUnitCost: number;
   lastPurchaseDate?: string | null;
   suggestedQty: number;
   estimatedCost: number;

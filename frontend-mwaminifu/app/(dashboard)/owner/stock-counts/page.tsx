@@ -75,7 +75,7 @@ export default function StockCountsPage() {
             {counts.map((count) => (
               <Link key={count.id} href={`/owner/stock-counts/${count.id}`} className="surface-card p-5 hover:shadow-md transition-shadow">
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2"><ClipboardList size={18} className="text-primary" /><span className="font-semibold">{count.type === 'SPOT' ? t('spotCount') : t('fullCount')}</span></div>
+                  <div className="flex items-center gap-2"><ClipboardList size={18} className="text-primary" /><span className="font-semibold">{count.type === 'SPOT' ? t('spotCount') : t('fullCount')}</span>{count.surplusValue > 0 && <Pill tone="green">{t('stockSurplus')}</Pill>}</div>
                   <Pill tone={statusTone(count.status)}>{count.status}</Pill>
                 </div>
                 <p className="text-xs text-subtle-foreground mt-2">{formatDate(count.createdAt)} · {count.countedItems}/{count.itemCount} {t('countedItems')}</p>

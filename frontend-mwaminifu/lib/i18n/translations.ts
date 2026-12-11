@@ -1337,6 +1337,8 @@ export const en = {
   outstanding: 'Outstanding',
   repayments: 'Repayments',
   expiryDate: 'Expiry date',
+  averageCostPrice: 'Average purchase price',
+  stockSurplus: 'Stock surplus',
 } as const;
 export type Dict = Record<string, string>;
 
@@ -2693,7 +2695,8 @@ const sw: Dict = {
   outstanding: 'Salio',
   repayments: 'Marejesho',
   expiryDate: 'Tarehe ya kuisha',
-};
+
+  stockSurplus: 'Ziada ya stoo',};
 export const dictionaries: Record<Locale, Dict> = {
   en: en as unknown as Dict,
   sw,

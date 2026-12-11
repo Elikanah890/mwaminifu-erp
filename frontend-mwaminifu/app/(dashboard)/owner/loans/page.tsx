@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { Contact, Loan } from '@/lib/types';
+import { LenderSummary, Loan } from '@/lib/types';
 import { formatCurrency, formatDate, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import { statusLabel } from '@/lib/i18n/labels';
@@ -32,7 +32,7 @@ export default function OwnerLoansPage() {
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ lender: '', amount: '', interestRate: '', dueDate: '', notes: '' });
   const [repayAmount, setRepayAmount] = useState('');
-  const [lenders, setLenders] = useState<Contact[]>([]);
+  const [lenders, setLenders] = useState<LenderSummary[]>([]);
 
   const load = () => {
     if (!activeShopId) return;
@@ -47,7 +47,7 @@ export default function OwnerLoansPage() {
 
   useEffect(() => {
     if (!activeShopId) return;
-    apiClient.get<Contact[]>(`/shops/${activeShopId}/contacts?type=LENDER`)
+    apiClient.get<LenderSummary[]>(`/shops/${activeShopId}/lenders`)
       .then((res) => setLenders(res.data ?? []))
       .catch(() => {});
   }, [activeShopId]);
@@ -69,7 +69,7 @@ export default function OwnerLoansPage() {
     setSubmitting(true);
     try {
       const matchedLender = lenders.find((l) => l.name.toLowerCase() === form.lender.trim().toLowerCase());
-      const body = { lender: form.lender, lenderContactId: matchedLender?.id, amount: Number(form.amount), interestRate: Number(form.interestRate) || 0, dueDate: form.dueDate || undefined, notes: form.notes || undefined };
+      const body = { lender: form.lender, lenderContactId: matchedLender?.contactId,  amount: Number(form.amount), interestRate: Number(form.interestRate) || 0, dueDate: form.dueDate || undefined, notes: form.notes || undefined };
       if (editing) {
         await apiClient.put(`/loans/${editing.id}`, body);
         toast(t('savedChanges'), 'success');
@@ -200,7 +200,7 @@ export default function OwnerLoansPage() {
           <div>
             <label className="block text-sm font-medium text-foreground mb-1">{t('chooseLender')}</label>
             <input required list="lender-options" value={form.lender} onChange={(e) => setForm({ ...form, lender: e.target.value })} className="input-field" placeholder={t('personPlaceholder')} />
-            <datalist id="lender-options">{lenders.map((l) => <option key={l.id} value={l.name} />)}</datalist>
+            <datalist id="lender-options">{lenders.map((l) => <option key={`${l.contactId || 'name'}-${l.name}`} value={l.name} />)}</datalist>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
