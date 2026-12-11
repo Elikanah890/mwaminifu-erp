@@ -117,6 +117,9 @@ export const createExpenseSchema = z.object({
   receiptUrl: z.string().optional(),
   expenseDate: z.string().optional(),
   paymentMethod: z.string().max(30).optional(),
+  personType: z.enum(['EMPLOYEE', 'SUPPLIER', 'CUSTOMER', 'CONTACT']).optional(),
+  personId: z.string().optional(),
+  personName: z.string().max(200).optional(),
 });
 
 export const createExpenseCategorySchema = z.object({
@@ -145,6 +148,7 @@ export const creditPaymentSchema = z.object({
 
 export const createLoanSchema = z.object({
   lender: z.string().min(1),
+  lenderContactId: z.string().optional(),
   amount: z.number().positive(),
   interestRate: z.number().min(0).optional(),
   dueDate: z.string().optional(),
@@ -468,4 +472,20 @@ export const importProductsSchema = z.object({
 
 export const uploadImageSchema = z.object({
   dataUrl: z.string().min(1),
+});
+
+export const createContactSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  phone: z.string().max(30).optional(),
+  type: z.enum(['LENDER', 'OTHER']).optional(),
+  notes: z.string().max(1000).optional(),
+});
+export const updateContactSchema = createContactSchema.partial();
+export const createStockCountSchema = z.object({
+  type: z.enum(['FULL', 'SPOT']).optional(),
+  productIds: z.array(z.string()).optional(),
+  note: z.string().max(1000).optional(),
+});
+export const updateStockCountItemsSchema = z.object({
+  items: z.array(z.object({ itemId: z.string().min(1), countedQty: z.number().min(0).nullable() })).min(1),
 });

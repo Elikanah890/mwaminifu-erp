@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { Expense, ExpenseCategory, RecurringExpense, ReportPeriod } from '@/lib/types';
+import { Expense, ExpenseCategory, RecurringExpense, ReportPeriod, PeopleOptions } from '@/lib/types';
 import { formatCurrency, formatDate, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import ChartWrapper from '@/components/ChartWrapper';
@@ -43,7 +43,8 @@ export default function OwnerExpensesPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [form, setForm] = useState({ category: 'Rent', amount: '', description: '', expenseDate: new Date().toISOString().slice(0, 10), paymentMethod: 'cash' });
+  const [form, setForm] = useState({ category: 'Rent', amount: '', description: '', expenseDate: new Date().toISOString().slice(0, 10), paymentMethod: 'cash', person: '' });
+  const [peopleOptions, setPeopleOptions] = useState<PeopleOptions | null>(null);
 
   const [recurring, setRecurring] = useState<RecurringExpense[]>([]);
   const [recurringLoading, setRecurringLoading] = useState(false);
@@ -85,6 +86,9 @@ export default function OwnerExpensesPage() {
     apiClient.get<ExpenseCategory[]>(`/shops/${activeShopId}/expense-categories`)
       .then((res) => setCategories(res.data ?? []))
       .catch(() => {});
+    apiClient.get<PeopleOptions>(`/shops/${activeShopId}/people-options`)
+      .then((res) => setPeopleOptions(res.data ?? null))
+      .catch(() => {});
   }, [activeShopId]);
 
   // Keep both forms on a valid category when switching shops/categories.
@@ -117,16 +121,29 @@ export default function OwnerExpensesPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
+      const [personType, personId] = form.person ? form.person.split(':') : ['', ''];
+      const personName = personType === 'EMPLOYEE'
+        ? peopleOptions?.employees.find((p) => p.id === personId)?.name
+        : personType === 'SUPPLIER'
+          ? peopleOptions?.suppliers.find((p) => p.id === personId)?.name
+          : personType === 'CONTACT'
+            ? peopleOptions?.contacts.find((p) => p.id === personId)?.name
+            : personType === 'CUSTOMER'
+              ? peopleOptions?.customers.find((p) => p.id === personId)?.name
+              : undefined;
       await apiClient.post(`/shops/${activeShopId}/expenses`, {
         category: form.category,
         amount: Number(form.amount),
         description: form.description,
         expenseDate: form.expenseDate,
         paymentMethod: form.paymentMethod,
+        personType: personType || undefined,
+        personId: personId || undefined,
+        personName: personName || undefined,
       });
       toast(t('createdSuccessfully'), 'success');
       setAddOpen(false);
-      setForm({ category: 'Rent', amount: '', description: '', expenseDate: new Date().toISOString().slice(0, 10), paymentMethod: 'cash' });
+      setForm({ category: 'Rent', amount: '', description: '', expenseDate: new Date().toISOString().slice(0, 10), paymentMethod: 'cash', person: '' });
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -415,6 +432,15 @@ export default function OwnerExpensesPage() {
           <div>
             <label className="block text-sm font-medium text-foreground mb-1">{t('description')}</label>
             <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="input-field" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1">{t('expensePerson')}</label>
+            <select value={form.person} onChange={(e) => setForm({ ...form, person: e.target.value })} className="input-field">
+              <option value="">—</option>
+              {peopleOptions?.employees.length ? <optgroup label={t('employees')}>{peopleOptions.employees.map((p) => <option key={`EMPLOYEE:${p.id}`} value={`EMPLOYEE:${p.id}`}>{p.name}</option>)}</optgroup> : null}
+              {peopleOptions?.suppliers.length ? <optgroup label={t('suppliers')}>{peopleOptions.suppliers.map((p) => <option key={`SUPPLIER:${p.id}`} value={`SUPPLIER:${p.id}`}>{p.name}</option>)}</optgroup> : null}
+              {peopleOptions?.contacts.length ? <optgroup label={t('others')}>{peopleOptions.contacts.map((p) => <option key={`CONTACT:${p.id}`} value={`CONTACT:${p.id}`}>{p.name}</option>)}</optgroup> : null}
+            </select>
           </div>
           <button type="submit" disabled={submitting} className="btn-navy w-full">{submitting ? t('loading') : t('save')}</button>
         </form>

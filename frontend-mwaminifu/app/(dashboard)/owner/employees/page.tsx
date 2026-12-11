@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
@@ -188,7 +189,7 @@ export default function OwnerEmployeesPage() {
             <tbody className="divide-y divide-border">
               {employees.map((e) => (
                 <tr key={e.id} className="hover:bg-muted transition-colors hover:shadow-[inset_3px_0_0_var(--secondary)]">
-                  <td className="px-4 py-3 font-medium text-foreground">{e.user?.name ?? '-'}</td>
+                  <td className="px-4 py-3 font-medium text-foreground"><Link href={`/owner/employees/${e.id}`} className="hover:text-primary hover:underline">{e.user?.name ?? '-'}</Link></td>
                   <td className="px-4 py-3 text-muted-foreground">{e.user?.email ?? e.user?.phone ?? '-'}</td>
                   <td className="px-4 py-3 text-muted-foreground">{roleLabel(t, e.role)}</td>
                   <td className="px-4 py-3"><StatusBadge active={e.isActive} activeLabel={t('employeeActive')} inactiveLabel={t('inactive')} /></td>

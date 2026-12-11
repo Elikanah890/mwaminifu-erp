@@ -205,6 +205,13 @@ export class InventoryController {
     } catch (error) { next(error); }
   }
 
+  async reorderSuggestions(req: Request, res: Response, next: NextFunction) {
+    try {
+      const products = await inventoryService.getReorderSuggestions(req.params.shopId);
+      res.json({ success: true, data: products, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
   async get(req: Request, res: Response, next: NextFunction) {
     try {
       const product = await inventoryService.getProduct(req.params.id);
@@ -443,7 +450,8 @@ export class CustomerController {
 
   async profile(req: Request, res: Response, next: NextFunction) {
     try {
-      const customer = await customerService.getCustomerProfile(req.params.id);
+      const query = req.query as Record<string, string | undefined>;
+      const customer = await customerService.getCustomerProfile(req.params.id, query.from, query.to);
       res.json({ success: true, data: customer, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }

@@ -163,6 +163,52 @@ export class InventoryService {
     });
   }
 
+  async getReorderSuggestions(shopId: string) {
+    const products = await this.getLowStock(shopId);
+    if (products.length === 0) return [];
+    const purchases = await prisma.purchase.findMany({
+      where: { shopId, type: 'STOCK', deletedAt: null, status: { not: 'CANCELLED' }, items: { not: Prisma.JsonNull } },
+      include: { supplier: { select: { id: true, name: true } } },
+      orderBy: { date: 'desc' },
+      take: 200,
+    });
+    const lastByProduct = new Map<string, { supplierId: string | null; supplierName: string | null; unitCost: number; date: Date }>();
+    for (const purchase of purchases) {
+      const items = Array.isArray(purchase.items) ? purchase.items as Array<Record<string, unknown>> : [];
+      for (const item of items) {
+        const productId = String(item.productId || '');
+        if (!productId || lastByProduct.has(productId)) continue;
+        lastByProduct.set(productId, {
+          supplierId: purchase.supplierId,
+          supplierName: purchase.supplier?.name || null,
+          unitCost: Number(item.unitCost || 0),
+          date: purchase.date,
+        });
+      }
+    }
+    return products.map((product) => {
+      const last = lastByProduct.get(product.id);
+      const stock = Number(product.stockQuantity || 0);
+      const reorderLevel = Number(product.reorderLevel || 0);
+      const suggestedQty = Math.max(1, Math.ceil(Math.max(reorderLevel * 2, 10) - stock));
+      return {
+        id: product.id,
+        name: product.name,
+        unit: product.unit,
+        stock,
+        reorderLevel,
+        costPrice: Number(product.costPrice || 0),
+        sellingPrice: Number(product.sellingPrice || 0),
+        lastSupplierId: last?.supplierId || null,
+        lastSupplierName: last?.supplierName || null,
+        lastUnitCost: last?.unitCost || Number(product.costPrice || 0),
+        lastPurchaseDate: last?.date || null,
+        suggestedQty,
+        estimatedCost: Math.round(suggestedQty * Number(last?.unitCost || product.costPrice || 0) * 100) / 100,
+      };
+    });
+  }
+
   async getProduct(productId: string) {
     const product = await prisma.product.findUnique({
       where: { id: productId },
@@ -704,6 +750,24 @@ export class InventoryService {
       void notificationService
         .sendLowStockAlert(shopId, result.productName, result.newQuantity, result.reorderLevel)
         .catch(() => {});
+      void (async () => {
+        const shop = await prisma.shop.findUnique({ where: { id: shopId }, select: { ownerId: true } });
+        if (!shop?.ownerId) return;
+        const existing = await prisma.notification.findFirst({
+          where: { shopId, userId: shop.ownerId, type: 'LOW_STOCK', createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) }, data: { path: ['productId'], equals: result.productId } },
+        });
+        if (existing) return;
+        await prisma.notification.create({
+          data: {
+            userId: shop.ownerId,
+            shopId,
+            type: 'LOW_STOCK',
+            title: 'Bidhaa imefikia kiwango cha kuagiza',
+            body: `${result.productName} imebaki ${result.newQuantity}. Kiwango cha kuagiza: ${result.reorderLevel}.`,
+            data: { type: 'LOW_STOCK', productId: result.productId, stock: result.newQuantity, reorderLevel: result.reorderLevel },
+          },
+        });
+      })().catch(() => {});
     }
     return result;
   }

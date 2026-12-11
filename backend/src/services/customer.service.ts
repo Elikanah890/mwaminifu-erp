@@ -96,70 +96,50 @@ export class CustomerService {
     return customer;
   }
 
-  async getCustomerProfile(customerId: string) {
-    const customer = await prisma.customer.findUnique({
-      where: { id: customerId },
-      include: {
-        sales: {
-          where: { status: 'COMPLETED' },
-          orderBy: { saleDate: 'desc' },
-          take: 20,
-          select: {
-            id: true,
-            receiptNumber: true,
-            grandTotal: true,
-            paymentMethod: true,
-            saleDate: true,
-            status: true,
-            items: {
-              select: {
-                quantity: true,
-                total: true,
-                unit: true,
-                unitName: true,
-                product: { select: { name: true } },
-              },
-            },
-          },
-        },
-        creditPayments: { orderBy: { paymentDate: 'desc' }, take: 20 },
-        creditLedger: { orderBy: { createdAt: 'desc' }, take: 50 },
-      },
-    });
+  async getCustomerProfile(customerId: string, from?: string, to?: string) {
+    const customer = await prisma.customer.findUnique({ where: { id: customerId } });
     if (!customer) {
       throw { status: 404, code: 'NOT_FOUND', message: 'Customer not found' };
     }
-
-    const totalPurchases = await prisma.sale.aggregate({
-      where: { customerId, shopId: customer.shopId, status: 'COMPLETED' },
-      _sum: { grandTotal: true },
-      _count: true,
-    });
-
-    const paymentRefs = await prisma.creditPayment.findMany({
-      where: { customerId },
-      select: { id: true, receiptNumber: true, reference: true },
-    });
+    const start = from ? new Date(from) : undefined;
+    const endDate = to ? new Date(to) : undefined;
+    if (endDate) endDate.setHours(23, 59, 59, 999);
+    const range = start || endDate ? { ...(start ? { gte: start } : {}), ...(endDate ? { lte: endDate } : {}) } : undefined;
+    const saleWhere = { customerId, shopId: customer.shopId, status: 'COMPLETED' as const, ...(range ? { saleDate: range } : {}) };
+    const [sales, creditPayments, creditLedger, totalPurchases, paymentsTotal] = await Promise.all([
+      prisma.sale.findMany({
+        where: saleWhere,
+        orderBy: { saleDate: 'desc' },
+        take: 20,
+        select: {
+          id: true, receiptNumber: true, grandTotal: true, paymentMethod: true, saleDate: true, status: true,
+          items: { select: { quantity: true, total: true, unit: true, unitName: true, product: { select: { name: true } } } },
+        },
+      }),
+      prisma.creditPayment.findMany({ where: { customerId, ...(range ? { paymentDate: range } : {}) }, orderBy: { paymentDate: 'desc' }, take: 20 }),
+      prisma.creditLedgerEntry.findMany({ where: { customerId, ...(range ? { createdAt: range } : {}) }, orderBy: { createdAt: 'desc' }, take: 50 }),
+      prisma.sale.aggregate({ where: saleWhere, _sum: { grandTotal: true }, _count: true }),
+      prisma.creditPayment.aggregate({ where: { customerId, ...(range ? { paymentDate: range } : {}) }, _sum: { amount: true } }),
+    ]);
+    const paymentRefs = await prisma.creditPayment.findMany({ where: { customerId }, select: { id: true, receiptNumber: true, reference: true } });
     const paymentRefMap = new Map(paymentRefs.map((p) => [p.id, p]));
-    const ledger = customer.creditLedger.map((entry) => {
+    const ledger = creditLedger.map((entry) => {
       const payment = entry.referenceType === 'PAYMENT' && entry.referenceId ? paymentRefMap.get(entry.referenceId) : undefined;
-      return payment
-        ? { ...entry, receiptNumber: payment.receiptNumber, reference: payment.reference }
-        : entry;
+      return payment ? { ...entry, receiptNumber: payment.receiptNumber, reference: payment.reference } : entry;
     });
-
     return {
       ...customer,
+      period: { from: from || null, to: to || null },
       financialSummary: {
         totalPurchases: totalPurchases._sum.grandTotal || 0,
-        totalPaid: customer.totalRepaid || 0,
+        totalPaid: paymentsTotal._sum.amount || 0,
         outstandingBalance: customer.outstandingBalance,
         creditLimit: customer.creditLimit,
         availableCredit: Math.max(0, customer.creditLimit - customer.outstandingBalance),
         purchaseCount: totalPurchases._count || 0,
       },
-      recentSales: customer.sales,
-      recentPayments: customer.creditPayments,
+      recentSales: sales,
+      recentPayments: creditPayments,
       ledger,
     };
   }

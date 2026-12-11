@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { Loan } from '@/lib/types';
+import { Contact, Loan } from '@/lib/types';
 import { formatCurrency, formatDate, errorMessage } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import { statusLabel } from '@/lib/i18n/labels';
@@ -32,6 +32,7 @@ export default function OwnerLoansPage() {
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ lender: '', amount: '', interestRate: '', dueDate: '', notes: '' });
   const [repayAmount, setRepayAmount] = useState('');
+  const [lenders, setLenders] = useState<Contact[]>([]);
 
   const load = () => {
     if (!activeShopId) return;
@@ -43,6 +44,13 @@ export default function OwnerLoansPage() {
   };
 
   useEffect(() => { load();   }, [activeShopId]);
+
+  useEffect(() => {
+    if (!activeShopId) return;
+    apiClient.get<Contact[]>(`/shops/${activeShopId}/contacts?type=LENDER`)
+      .then((res) => setLenders(res.data ?? []))
+      .catch(() => {});
+  }, [activeShopId]);
 
   const openCreate = () => {
     setEditing(null);
@@ -60,7 +68,8 @@ export default function OwnerLoansPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const body = { lender: form.lender, amount: Number(form.amount), interestRate: Number(form.interestRate) || 0, dueDate: form.dueDate || undefined, notes: form.notes || undefined };
+      const matchedLender = lenders.find((l) => l.name.toLowerCase() === form.lender.trim().toLowerCase());
+      const body = { lender: form.lender, lenderContactId: matchedLender?.id, amount: Number(form.amount), interestRate: Number(form.interestRate) || 0, dueDate: form.dueDate || undefined, notes: form.notes || undefined };
       if (editing) {
         await apiClient.put(`/loans/${editing.id}`, body);
         toast(t('savedChanges'), 'success');
@@ -189,8 +198,9 @@ export default function OwnerLoansPage() {
       <Modal open={addOpen} title={editing ? t('edit') : t('create')} onClose={() => setAddOpen(false)}>
         <form onSubmit={submit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('lender')}</label>
-            <input required value={form.lender} onChange={(e) => setForm({ ...form, lender: e.target.value })} className="input-field" />
+            <label className="block text-sm font-medium text-foreground mb-1">{t('chooseLender')}</label>
+            <input required list="lender-options" value={form.lender} onChange={(e) => setForm({ ...form, lender: e.target.value })} className="input-field" placeholder={t('personPlaceholder')} />
+            <datalist id="lender-options">{lenders.map((l) => <option key={l.id} value={l.name} />)}</datalist>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

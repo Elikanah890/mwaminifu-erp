@@ -3,15 +3,15 @@
 import Link from 'next/link';
 import { useI18n } from '@/lib/context/I18nContext';
 import PageWrapper from '@/components/PageWrapper';
-import { Users, UserCog, Truck, Landmark, HandCoins, Clock } from 'lucide-react';
+import { Users, UserCog, Truck, Landmark, HandCoins, UserRound } from 'lucide-react';
 
 const links = [
+  { href: '/owner/owner-transactions', key: 'ownerAccount', icon: <HandCoins size={20} /> },
   { href: '/owner/employees', key: 'employees', icon: <UserCog size={20} /> },
   { href: '/owner/customers', key: 'customers', icon: <Users size={20} /> },
   { href: '/owner/suppliers', key: 'suppliers', icon: <Truck size={20} /> },
-  { href: '/owner/loans', key: 'lenders', icon: <Landmark size={20} /> },
-  { href: '/owner/owner-transactions', key: 'ownerAccount', icon: <HandCoins size={20} /> },
-  { href: '/owner/shifts', key: 'shifts', icon: <Clock size={20} /> },
+  { href: '/owner/lenders', key: 'lenders', icon: <Landmark size={20} /> },
+  { href: '/owner/others', key: 'others', icon: <UserRound size={20} /> },
 ];
 
 export default function PeoplePage() {

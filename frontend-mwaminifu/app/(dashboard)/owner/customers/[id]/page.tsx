@@ -47,18 +47,23 @@ export default function CustomerProfilePage() {
   const [payTime, setPayTime] = useState(nowTime());
   const [payReference, setPayReference] = useState('');
   const [payReceipt, setPayReceipt] = useState<PaymentReceiptData | null>(null);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const load = () => {
     if (!id) return;
     setLoading(true);
-    apiClient.get<CustomerProfile>(`/customers/${id}/profile`)
+    const q = new URLSearchParams();
+    if (from) q.set('from', from);
+    if (to) q.set('to', to);
+    apiClient.get<CustomerProfile>(`/customers/${id}/profile${q.toString() ? `?${q.toString()}` : ''}`)
       .then((res) => setProfile(res.data ?? null))
       .catch((err) => toast(errorMessage(err), 'error'))
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load();   }, [id]);
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [id, from, to]);
 
   const submitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,6 +155,11 @@ export default function CustomerProfilePage() {
             </div>
           </div></Reveal>
 
+          <div className="surface-card p-4 flex flex-wrap items-end gap-3">
+            <div><label className="block text-xs font-medium mb-1">{t('from')}</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="input-field" /></div>
+            <div><label className="block text-xs font-medium mb-1">{t('to')}</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="input-field" /></div>
+            <button onClick={() => { setFrom(''); setTo(''); }} className="btn-outline">{t('allTime')}</button>
+          </div>
           <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <StaggerItem><StatsCard title={t('totalPurchases')} value={formatCurrency(fs?.totalPurchases ?? 0)} tone="navy" /></StaggerItem>
             <StaggerItem><StatsCard title={t('totalPaid')} value={formatCurrency(fs?.totalPaid ?? 0)} tone="teal" /></StaggerItem>

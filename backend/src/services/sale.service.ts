@@ -657,7 +657,42 @@ export class SaleService {
       await approvalService.revalidatePendingCreditSales(shopId);
     }
 
+    await this.notifyLowStock(shopId, data.items.map((item) => item.productId)).catch(() => {});
+
     return sale;
+  }
+
+  private async notifyLowStock(shopId: string, productIds: string[]) {
+    if (productIds.length === 0) return;
+    const shop = await prisma.shop.findUnique({ where: { id: shopId }, select: { ownerId: true } });
+    if (!shop?.ownerId) return;
+    const products = await prisma.product.findMany({
+      where: { shopId, id: { in: productIds }, isActive: true, isService: false },
+      select: { id: true, name: true, stockQuantity: true, reorderLevel: true, unit: true },
+    });
+    for (const product of products) {
+      if (Number(product.stockQuantity) > Number(product.reorderLevel)) continue;
+      const existing = await prisma.notification.findFirst({
+        where: {
+          shopId,
+          userId: shop.ownerId,
+          type: 'LOW_STOCK',
+          createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+          data: { path: ['productId'], equals: product.id },
+        },
+      });
+      if (existing) continue;
+      await prisma.notification.create({
+        data: {
+          userId: shop.ownerId,
+          shopId,
+          type: 'LOW_STOCK',
+          title: 'Bidhaa imefikia kiwango cha kuagiza',
+          body: `${product.name} imebaki ${product.stockQuantity} ${product.unit || ''}. Kiwango cha kuagiza: ${product.reorderLevel}.`,
+          data: { type: 'LOW_STOCK', productId: product.id, stock: product.stockQuantity, reorderLevel: product.reorderLevel },
+        },
+      });
+    }
   }
 
   async suspendSale(

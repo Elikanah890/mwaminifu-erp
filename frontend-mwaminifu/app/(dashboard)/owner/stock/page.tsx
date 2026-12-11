@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
-import { StockValuation, Product } from '@/lib/types';
+import { StockValuation, Product, ReorderSuggestion } from '@/lib/types';
 import { formatCurrency, formatNumber, errorMessage, formatStockWithUnits } from '@/lib/format';
 import PageWrapper from '@/components/PageWrapper';
 import { SkeletonCard, EmptyState } from '@/components/Spinner';
@@ -14,14 +15,14 @@ import StatsCard from '@/components/StatsCard';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import { Pill } from '@/components/StatusBadge';
 import { useToast } from '@/components/Toast';
-import { Boxes, TrendingUp, AlertTriangle, PackageX, ScanBarcode } from 'lucide-react';
+import { Boxes, TrendingUp, AlertTriangle, PackageX, ScanBarcode, ClipboardList, ShoppingCart } from 'lucide-react';
 
 export default function StockPage() {
   const { activeShopId, loading: shopLoading } = useShop();
   const { t } = useI18n();
   const { toast } = useToast();
   const [valuation, setValuation] = useState<StockValuation | null>(null);
-  const [lowStock, setLowStock] = useState<Product[]>([]);
+  const [lowStock, setLowStock] = useState<ReorderSuggestion[]>([]);
   const [outStock, setOutStock] = useState<Product[]>([]);
   const [fastMovers, setFastMovers] = useState<Array<{ productId: string; name: string; sku?: string | null; soldQuantity: number }>>([]);
   const [byCategory, setByCategory] = useState<Array<{ category: string; value: number; items: number; products: number }>>([]);
@@ -38,10 +39,11 @@ export default function StockPage() {
       apiClient.get<{ lowStock: Product[]; outOfStock: Product[] }>(`/shops/${activeShopId}/stock/low-out`),
       apiClient.get<Array<{ productId: string; name: string; sku?: string | null; soldQuantity: number }>>(`/shops/${activeShopId}/stock/fast-movers`),
       apiClient.get<Array<{ category: string; value: number; items: number; products: number }>>(`/shops/${activeShopId}/stock/by-category`),
+      apiClient.get<ReorderSuggestion[]>(`/shops/${activeShopId}/products/reorder-suggestions`),
     ])
-      .then(([v, lo, fm, bc]) => {
+      .then(([v, lo, fm, bc, rs]) => {
         setValuation(v.data ?? null);
-        setLowStock(lo.data?.lowStock ?? []);
+        setLowStock(rs.data ?? []);
         setOutStock(lo.data?.outOfStock ?? []);
         setFastMovers(fm.data ?? []);
         setByCategory(bc.data ?? []);
@@ -83,7 +85,7 @@ export default function StockPage() {
       title={t('stock')}
       description={t('inventoryOverview')}
       breadcrumb={[t('businessOwner'), t('inventory'), t('stock')]}
-      actions={<button onClick={() => setScanOpen(true)} className="btn-teal inline-flex items-center gap-2"><ScanBarcode size={16} /> {t('scan')}</button>}
+      actions={<div className="flex gap-2"><Link href="/owner/stock-counts" className="btn-outline inline-flex items-center gap-2"><ClipboardList size={16} /> {t('stockCounts')}</Link><button onClick={() => setScanOpen(true)} className="btn-teal inline-flex items-center gap-2"><ScanBarcode size={16} /> {t('scan')}</button></div>}
     >
       {error && <div className="bg-danger/10 border border-danger/25 text-danger px-4 py-3 rounded-lg mb-4 text-sm">{error}</div>}
 
@@ -117,12 +119,17 @@ export default function StockPage() {
           {lowStock.length === 0 ? <EmptyState message={t('noData')} /> : (
             <ul className="divide-y divide-border max-h-72 overflow-y-auto">
               {lowStock.map((p) => (
-                <li key={p.id} className="py-2.5 flex items-center justify-between">
+                <li key={p.id} className="py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-foreground truncate">{p.name}</p>
-                    <p className="text-xs text-subtle-foreground">{t('reorderLevel')}: {p.reorderLevel}</p>
+                    <p className="text-xs text-subtle-foreground">{t('reorderLevel')}: {p.reorderLevel} · {t('stock')}: {formatNumber(p.stock)}</p>
+                    <p className="text-xs text-subtle-foreground">{t('lastSupplier')}: {p.lastSupplierName || '—'} · {t('lastPrice')}: {formatCurrency(p.lastUnitCost)}</p>
+                    <p className="text-xs text-subtle-foreground">{t('suggestedQty')}: {p.suggestedQty} · {t('estimatedCost')}: {formatCurrency(p.estimatedCost)}</p>
                   </div>
-                  <Pill tone="amber"><AlertTriangle size={12} className="inline mr-1" />{formatStockWithUnits(p)}</Pill>
+                  <div className="flex flex-col items-end gap-1">
+                    <Pill tone="amber"><AlertTriangle size={12} className="inline mr-1" />{formatNumber(p.stock)}</Pill>
+                    <Link href={`/owner/purchases?productId=${p.id}&qty=${p.suggestedQty}${p.lastSupplierId ? `&supplierId=${p.lastSupplierId}` : ''}`} className="btn-teal text-xs inline-flex items-center gap-1 px-2 py-1"><ShoppingCart size={12} /> {t('buy')}</Link>
+                  </div>
                 </li>
               ))}
             </ul>

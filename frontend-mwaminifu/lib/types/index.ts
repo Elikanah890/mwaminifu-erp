@@ -1162,3 +1162,92 @@ export interface FinanceOverview {
     outstandingLoans: number;
   };
 }
+
+export interface Contact {
+  id: string;
+  shopId: string;
+  name: string;
+  phone?: string | null;
+  type: 'LENDER' | 'OTHER';
+  notes?: string | null;
+  isArchived?: boolean;
+  createdAt?: string;
+  expenseCount?: number;
+  totalPaid?: number;
+}
+
+export interface LenderSummary {
+  name: string;
+  phone?: string | null;
+  contactId?: string | null;
+  loanCount: number;
+  totalBorrowed: number;
+  totalOutstanding: number;
+  totalRepaid: number;
+  lastLoanAt?: string | null;
+}
+
+export interface StockCountRow {
+  id: string;
+  type: 'FULL' | 'SPOT' | string;
+  status: 'COUNTING' | 'PENDING' | 'APPROVED' | 'REJECTED' | string;
+  note?: string | null;
+  countedBy?: string | null;
+  approvedBy?: string | null;
+  createdAt: string;
+  submittedAt?: string | null;
+  decidedAt?: string | null;
+  itemCount: number;
+  countedItems: number;
+  shortageValue: number;
+  surplusValue: number;
+}
+
+export interface StockCountItem {
+  id: string;
+  countId: string;
+  productId: string;
+  productName: string;
+  systemQty: number;
+  countedQty?: number | null;
+  unitCost: number;
+  varianceQty?: number | null;
+  varianceValue?: number | null;
+}
+
+export interface StockCountDetail {
+  id: string;
+  shopId: string;
+  type: string;
+  status: string;
+  note?: string | null;
+  countedBy?: string | null;
+  approvedBy?: string | null;
+  createdAt: string;
+  submittedAt?: string | null;
+  decidedAt?: string | null;
+  items: StockCountItem[];
+}
+
+export interface ReorderSuggestion {
+  id: string;
+  name: string;
+  unit?: string | null;
+  stock: number;
+  reorderLevel: number;
+  costPrice: number;
+  sellingPrice: number;
+  lastSupplierId?: string | null;
+  lastSupplierName?: string | null;
+  lastUnitCost: number;
+  lastPurchaseDate?: string | null;
+  suggestedQty: number;
+  estimatedCost: number;
+}
+
+export interface PeopleOptions {
+  employees: Array<{ id: string; name: string; role?: string }>;
+  suppliers: Array<{ id: string; name: string }>;
+  contacts: Array<{ id: string; name: string; type: string }>;
+  customers: Array<{ id: string; name: string }>;
+}

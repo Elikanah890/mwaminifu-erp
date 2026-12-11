@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
@@ -26,6 +27,8 @@ const nowTime = () => new Date().toTimeString().slice(0, 5);
 
 export default function PurchasesManager() {
   const { activeShopId, loading: shopLoading } = useShop();
+  const searchParams = useSearchParams();
+  const prefillDone = useRef(false);
   const { t } = useI18n();
   const { can } = usePermissions();
   const { toast } = useToast();
@@ -58,6 +61,20 @@ export default function PurchasesManager() {
       .finally(() => setLoading(false));
   };
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [activeShopId, filter]);
+
+  useEffect(() => {
+    if (prefillDone.current || !products.length) return;
+    const productId = searchParams.get('productId');
+    if (!productId) return;
+    const product = products.find((p) => p.id === productId);
+    if (!product) return;
+    prefillDone.current = true;
+    const supplierId = searchParams.get('supplierId') || '';
+    const qty = searchParams.get('qty') || '1';
+    setRows([{ productId: product.id, quantity: qty, unitCost: String(product.costPrice || ''), expiryDate: '' }]);
+    setForm((prev) => ({ ...prev, type: 'STOCK', supplierId }));
+    setOpen(true);
+  }, [products, searchParams]);
 
   const stockTotal = useMemo(() => rows.reduce((sum, row) => sum + (Number(row.quantity) || 0) * (Number(row.unitCost) || 0), 0), [rows]);
   const total = form.type === 'STOCK' ? stockTotal : Number(form.amount) || 0;

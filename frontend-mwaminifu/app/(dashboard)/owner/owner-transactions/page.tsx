@@ -24,6 +24,8 @@ export default function OwnerTransactionsPage() {
 
   const [transactions, setTransactions] = useState<OwnerCapitalTransaction[]>([]);
   const [summary, setSummary] = useState<CapitalSummary | null>(null);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
@@ -53,6 +55,13 @@ export default function OwnerTransactionsPage() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeShopId]);
+
+  const filteredTransactions = transactions.filter((tx) => {
+    const date = new Date(tx.transactionDate ?? tx.createdAt).getTime();
+    if (from && date < new Date(from).getTime()) return false;
+    if (to && date > new Date(`${to}T23:59:59`).getTime()) return false;
+    return true;
+  });
 
   const typeLabel = (type: string) =>
     type === 'OPENING' ? t('ownerOpening') : type === 'INJECTION' ? t('injections') : type === 'OPENING_STOCK' ? t('ownerOpeningStock') : t('drawings');
@@ -104,6 +113,12 @@ export default function OwnerTransactionsPage() {
             <StaggerItem><StatsCard title={t('ownerNet')} value={formatCurrency(summary?.net ?? 0)} tone="gold" icon={<Scale size={20} />} /></StaggerItem>
           </Stagger>
 
+          <div className="surface-card p-4 mb-6 flex flex-wrap items-end gap-3">
+            <div><label className="block text-xs font-medium mb-1">{t('from')}</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="input-field" /></div>
+            <div><label className="block text-xs font-medium mb-1">{t('to')}</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="input-field" /></div>
+            <button onClick={() => { setFrom(''); setTo(''); }} className="btn-outline">{t('allTime')}</button>
+          </div>
+
           {isOwner && (
             <Reveal className="mb-6">
               <div className="surface-card p-4">
@@ -151,7 +166,7 @@ export default function OwnerTransactionsPage() {
             </Reveal>
           )}
 
-          {transactions.length === 0 ? (
+          {filteredTransactions.length === 0 ? (
             <Reveal><div className="surface-card"><EmptyState message={t('noOwnerTransactions')} /></div></Reveal>
           ) : (
             <Reveal><div className="surface-card overflow-x-auto">
@@ -167,7 +182,7 @@ export default function OwnerTransactionsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {transactions.map((tx) => {
+                  {filteredTransactions.map((tx) => {
                     const negative = tx.type === 'DRAWING';
                     return (
                       <tr key={tx.id} className="hover:bg-muted transition-colors">

@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Bell } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
 import { useI18n } from '@/lib/context/I18nContext';
@@ -50,7 +51,7 @@ export default function NotificationBell({ role, shopId }: { role: string; shopI
     return () => document.removeEventListener('mousedown', onClick);
   }, []);
 
-  const approvalTypes = ['CREDIT_SALE', 'EXPENSE', 'STOCK_ADJUSTMENT', 'DAMAGE'];
+  const approvalTypes = ['CREDIT_SALE', 'EXPENSE', 'STOCK_ADJUSTMENT', 'DAMAGE', 'STOCK_COUNT'];
   const isDecided = (n: AppNotification) => ['APPROVED', 'REJECTED', 'AUTO_REJECTED'].includes(String(n.data?.status || ''));
   const pendingItems = items.filter((n) => approvalTypes.includes(String(n.data?.type || '')) && !isDecided(n));
   const decidedItems = items.filter((n) => approvalTypes.includes(String(n.data?.type || '')) && isDecided(n));
@@ -113,6 +114,25 @@ export default function NotificationBell({ role, shopId }: { role: string; shopI
     }
   };
 
+  const actStockCount = async (notification: AppNotification, action: 'approve' | 'reject') => {
+    const countId = notification.data?.countId;
+    const targetShop = notification.shopId || shopId;
+    if (!countId || !targetShop) return;
+    const loss = Number(notification.data?.shortageValue || 0);
+    if (action === 'approve' && !window.confirm(`${t('approveCount')}? ${t('lossValue')}: ${formatCurrency(loss)}. ${t('stockCountLossNote')}`)) return;
+    setBusyId(notification.id);
+    try {
+      await apiClient.post(`/shops/${targetShop}/stock-counts/${countId}/${action}`, {});
+      await markRead(notification.id);
+      toast(action === 'approve' ? t('countApprovedMsg') : t('countRejectedMsg'), 'success');
+      load();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const increase = async (notification: AppNotification) => {
     const requestId = notification.data?.requestId;
     const targetShop = notification.shopId || shopId;
@@ -160,6 +180,7 @@ export default function NotificationBell({ role, shopId }: { role: string; shopI
                 const expenseId = notification.data?.expenseId;
                 const isExpenseRequest = notification.data?.type === 'EXPENSE' && role === 'BUSINESS_OWNER' && Boolean(expenseId) && !decided;
                 const isStockRequest = notification.data?.type === 'STOCK_ADJUSTMENT' && role === 'BUSINESS_OWNER' && Boolean(requestId) && !decided;
+                const isStockCountRequest = notification.data?.type === 'STOCK_COUNT' && role === 'BUSINESS_OWNER' && Boolean(notification.data?.countId) && !decided;
                 const isDamageRequest = notification.data?.type === 'DAMAGE' && role === 'BUSINESS_OWNER' && Boolean(notification.data?.damageId) && !decided;
                 return (
                   <Fragment key={notification.id}>
@@ -206,6 +227,17 @@ export default function NotificationBell({ role, shopId }: { role: string; shopI
                       <div className="mt-2 flex flex-wrap gap-2">
                         <button onClick={() => act(notification, 'approve')} disabled={busyId === notification.id} className="rounded-md bg-secondary px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">{t('approve')}</button>
                         <button onClick={() => act(notification, 'reject')} disabled={busyId === notification.id} className="rounded-md bg-danger px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">{t('reject')}</button>
+                      </div>
+                    )}
+                    {notification.data?.type === 'LOW_STOCK' && Boolean(notification.data?.productId) && (
+                      <div className="mt-2">
+                        <Link href={`/owner/purchases?productId=${String(notification.data.productId)}`} className="rounded-md bg-secondary px-2.5 py-1 text-xs font-semibold text-white">{t('buy')}</Link>
+                      </div>
+                    )}
+                    {isStockCountRequest && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button onClick={() => actStockCount(notification, 'approve')} disabled={busyId === notification.id} className="rounded-md bg-secondary px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">{t('approve')}</button>
+                        <button onClick={() => actStockCount(notification, 'reject')} disabled={busyId === notification.id} className="rounded-md bg-danger px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">{t('reject')}</button>
                       </div>
                     )}
                     {isCreditRequest && (

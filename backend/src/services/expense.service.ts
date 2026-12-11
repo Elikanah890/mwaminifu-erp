@@ -198,6 +198,9 @@ export class ExpenseService {
     receiptUrl?: string;
     expenseDate?: string;
     paymentMethod?: string;
+    personType?: string;
+    personId?: string;
+    personName?: string;
   }, actorRole?: string) {
     assertNotRemovedCategory(data.category);
 
@@ -219,6 +222,9 @@ export class ExpenseService {
           description: data.description,
           receiptUrl: data.receiptUrl,
           paymentMethod: data.paymentMethod || 'cash',
+          personType: data.personType || null,
+          personId: data.personId || null,
+          personName: data.personName || null,
           approvalStatus: approved ? 'APPROVED' : 'PENDING',
           expenseDate,
         },
@@ -270,6 +276,9 @@ export class ExpenseService {
     receiptUrl?: string;
     expenseDate?: string;
     paymentMethod?: string;
+    personType?: string;
+    personId?: string;
+    personName?: string;
   }) {
     const expense = await prisma.expense.findUnique({ where: { id: expenseId } });
     if (!expense) {
@@ -290,6 +299,9 @@ export class ExpenseService {
         ...(data.receiptUrl !== undefined ? { receiptUrl: data.receiptUrl } : {}),
         ...(data.paymentMethod !== undefined ? { paymentMethod: data.paymentMethod } : {}),
         ...(data.expenseDate !== undefined ? { expenseDate: new Date(data.expenseDate) } : {}),
+        ...(data.personType !== undefined ? { personType: data.personType || null } : {}),
+        ...(data.personId !== undefined ? { personId: data.personId || null } : {}),
+        ...(data.personName !== undefined ? { personName: data.personName || null } : {}),
       },
     });
   }

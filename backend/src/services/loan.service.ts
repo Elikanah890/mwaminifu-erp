@@ -38,16 +38,30 @@ export class LoanService {
 
   async createLoan(shopId: string, userId: string, data: {
     lender: string;
+    lenderContactId?: string;
     amount: number;
     interestRate?: number;
     dueDate?: string;
     notes?: string;
   }) {
+    let lender = data.lender;
+    let lenderContactId = data.lenderContactId || null;
+    if (lenderContactId) {
+      const contact = await prisma.contact.findFirst({ where: { id: lenderContactId, shopId, type: 'LENDER', isArchived: false } });
+      if (!contact) {
+        throw { status: 404, code: 'NOT_FOUND', message: 'Lender not found' };
+      }
+      lender = contact.name;
+    } else if (data.lender?.trim()) {
+      const existing = await prisma.contact.findFirst({ where: { shopId, type: 'LENDER', name: { equals: data.lender.trim(), mode: 'insensitive' }, isArchived: false } });
+      if (existing) lenderContactId = existing.id;
+    }
     const loan = await prisma.$transaction(async (tx) => {
       const created = await tx.loan.create({
         data: {
           shopId,
-          lender: data.lender,
+          lender,
+          lenderContactId,
           amount: data.amount,
           interestRate: data.interestRate || 0,
           dueDate: data.dueDate ? new Date(data.dueDate) : null,
@@ -79,7 +93,7 @@ export class LoanService {
       action: 'LOAN_CREATED',
       entity: 'Loan',
       entityId: loan.id,
-      newValue: { lender: data.lender, amount: data.amount, interestRate: data.interestRate || 0 },
+      newValue: { lender, amount: data.amount, interestRate: data.interestRate || 0 },
     });
 
     return loan;
@@ -87,6 +101,7 @@ export class LoanService {
 
   async updateLoan(loanId: string, data: {
     lender?: string;
+    lenderContactId?: string;
     amount?: number;
     interestRate?: number;
     dueDate?: string;
@@ -96,6 +111,7 @@ export class LoanService {
       where: { id: loanId },
       data: {
         ...(data.lender !== undefined ? { lender: data.lender } : {}),
+        ...(data.lenderContactId !== undefined ? { lenderContactId: data.lenderContactId || null } : {}),
         ...(data.amount !== undefined ? { amount: data.amount } : {}),
         ...(data.interestRate !== undefined ? { interestRate: data.interestRate } : {}),
         ...(data.notes !== undefined ? { notes: data.notes } : {}),

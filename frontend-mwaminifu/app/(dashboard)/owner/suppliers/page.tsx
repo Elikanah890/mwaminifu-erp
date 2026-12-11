@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { apiClient } from '@/lib/api/client';
 import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
@@ -128,6 +129,7 @@ export default function SuppliersPage() {
                 <span className="bg-muted px-2 py-1 rounded">{s._count?.purchases ?? 0} {t('purchases')}</span>
               </div>
               <div className="flex items-center gap-2 mt-4">
+                <Link href={`/owner/suppliers/${s.id}`} className="text-xs font-medium text-primary hover:underline">{t('viewLedger')}</Link>
                 <button onClick={() => openEdit(s)} className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1"><Pencil size={13} /> {t('edit')}</button>
                 <button onClick={() => remove(s)} className="text-xs font-medium text-danger hover:underline inline-flex items-center gap-1"><Trash2 size={13} /> {t('delete')}</button>
               </div>

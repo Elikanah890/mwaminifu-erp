@@ -3,6 +3,8 @@ import { supplierService } from '../services/supplier.service';
 import { purchaseService } from '../services/purchase.service';
 import { supplierReturnService } from '../services/supplier-return.service';
 import { stockService } from '../services/stock.service';
+import { contactService } from '../services/contact.service';
+import { stockCountService } from '../services/stockcount.service';
 import { cashService } from '../services/cash.service';
 import { creditService } from '../services/credit.service';
 import { shopService } from '../services/shop.service';
@@ -585,6 +587,121 @@ export class EmployeeDashboardController {
   }
 }
 
+
+export class ContactController {
+  async list(req: Request, res: Response, next: NextFunction) {
+    try {
+      const rows = await contactService.list(req.params.shopId, typeof req.query.type === 'string' ? req.query.type : undefined);
+      res.json({ success: true, data: rows, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async create(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await contactService.create(req.params.shopId, req.body);
+      res.status(201).json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async update(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await contactService.update(req.params.shopId, req.params.id, req.body);
+      res.json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async archive(req: Request, res: Response, next: NextFunction) {
+    try {
+      await contactService.archive(req.params.shopId, req.params.id);
+      res.json({ success: true, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async lenders(req: Request, res: Response, next: NextFunction) {
+    try {
+      const rows = await contactService.lenders(req.params.shopId);
+      res.json({ success: true, data: rows, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async lenderDetail(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await contactService.lenderDetail(req.params.shopId, req.params.id, asQuery(req.query).from, asQuery(req.query).to);
+      res.json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async others(req: Request, res: Response, next: NextFunction) {
+    try {
+      const rows = await contactService.others(req.params.shopId);
+      res.json({ success: true, data: rows, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async otherDetail(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await contactService.otherDetail(req.params.shopId, req.params.id, asQuery(req.query).from, asQuery(req.query).to);
+      res.json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async supplierLedger(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await contactService.supplierLedger(req.params.shopId, req.params.id, asQuery(req.query).from, asQuery(req.query).to);
+      res.json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async employeeDetail(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await contactService.employeeDetail(req.params.shopId, req.params.id, asQuery(req.query).from, asQuery(req.query).to);
+      res.json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async options(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await contactService.peopleOptions(req.params.shopId);
+      res.json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+}
+
+export class StockCountController {
+  async list(req: Request, res: Response, next: NextFunction) {
+    try {
+      const rows = await stockCountService.list(req.params.shopId);
+      res.json({ success: true, data: rows, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async get(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await stockCountService.get(req.params.shopId, req.params.id);
+      res.json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async create(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await stockCountService.create(req.params.shopId, req.user!.userId, req.body);
+      res.status(201).json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async updateItems(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await stockCountService.updateItems(req.params.shopId, req.params.id, req.user!.userId, req.body.items);
+      res.json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async submit(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await stockCountService.submit(req.params.shopId, req.params.id, req.user!.userId);
+      res.json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async approve(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await stockCountService.approve(req.params.shopId, req.params.id, req.user!.userId);
+      res.json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+  async reject(req: Request, res: Response, next: NextFunction) {
+    try {
+      const row = await stockCountService.reject(req.params.shopId, req.params.id, req.user!.userId);
+      res.json({ success: true, data: row, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+}
+
 export const supplierController = new SupplierController();
 export const purchaseController = new PurchaseController();
 export const stockController = new StockController();
@@ -594,3 +711,5 @@ export const auditLogController = new AuditLogController();
 export const employeeDashboardController = new EmployeeDashboardController();
 export const analyticsController = new AnalyticsController();
 export const imageController = new ImageController();
+export const contactController = new ContactController();
+export const stockCountController = new StockCountController();
