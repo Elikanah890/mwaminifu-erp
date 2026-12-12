@@ -6,6 +6,7 @@ import { useShop } from '@/lib/context/ShopContext';
 import { useI18n } from '@/lib/context/I18nContext';
 import { ReportPeriod } from '@/lib/types';
 import { formatCurrency, formatDateTime, errorMessage } from '@/lib/format';
+import { damageTypeLabel, damageDecisionLabel } from '@/lib/i18n/labels';
 import PageWrapper from '@/components/PageWrapper';
 import PeriodSelector from '@/components/PeriodSelector';
 import { SkeletonTable, EmptyState } from '@/components/Spinner';
@@ -17,7 +18,7 @@ type Data = { rows: Row[]; summary: { totalLoss: number; count: number } };
 
 export default function StockLossesPage() {
   const { activeShopId, loading: shopLoading } = useShop();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const [period, setPeriod] = useState<ReportPeriod>('month');
   const [from, setFrom] = useState('');
@@ -50,7 +51,7 @@ export default function StockLossesPage() {
               <th className="px-4 py-3">{t('date')}</th><th className="px-4 py-3">{t('product')}</th><th className="px-4 py-3 text-right">{t('quantity')}</th><th className="px-4 py-3">{t('type')}</th><th className="px-4 py-3">{t('decision')}</th><th className="px-4 py-3 text-right">{t('loss')}</th>
             </tr></thead>
             <tbody className="divide-y divide-border">{data.rows.map((r) => (
-              <tr key={r.id}><td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{formatDateTime(r.createdAt)}</td><td className="px-4 py-3">{r.productName}</td><td className="px-4 py-3 text-right">{r.quantity}</td><td className="px-4 py-3 text-muted-foreground">{r.damageType}</td><td className="px-4 py-3 text-muted-foreground">{r.decision ?? '-'}</td><td className="px-4 py-3 text-right font-semibold text-danger">{formatCurrency(r.lossAmount)}</td></tr>
+              <tr key={r.id}><td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{formatDateTime(r.createdAt)}</td><td className="px-4 py-3">{r.productName}</td><td className="px-4 py-3 text-right">{r.quantity}</td><td className="px-4 py-3 text-muted-foreground">{damageTypeLabel(locale, r.damageType)}</td><td className="px-4 py-3 text-muted-foreground">{damageDecisionLabel(locale, r.decision)}</td><td className="px-4 py-3 text-right font-semibold text-danger">{formatCurrency(r.lossAmount)}</td></tr>
             ))}</tbody>
           </table></div>
         </Reveal>

@@ -22,6 +22,7 @@ const salePayload = {
 beforeEach(() => {
   resetMockPrisma();
   mockPrisma.shop.findFirst.mockResolvedValue({ id: SHOP, ownerId: USER, isArchived: false });
+  mockPrisma.sale.updateMany.mockResolvedValue({ count: 1 });
 });
 
 describe('saleService.createSale', () => {
@@ -105,6 +106,8 @@ function mockRefundEffects() {
   mockPrisma.stockMovement.create.mockResolvedValue({});
   mockPrisma.cashTransaction.create.mockResolvedValue({});
   mockPrisma.sale.update.mockResolvedValue({});
+  mockPrisma.sale.updateMany.mockResolvedValue({ count: 1 });
+  mockPrisma.sale.findUnique.mockResolvedValue({ id: 's1', status: 'VOIDED' });
   mockPrisma.activityLog.create.mockResolvedValue({});
   mockPrisma.auditLog.create.mockResolvedValue({});
 }
@@ -236,8 +239,9 @@ describe('saleService.setRefundStatus', () => {
       id: 'r1', status: 'PENDING', items: [], notes: null, saleId: 's1', refundNumber: 'RFD',
       sale: { items: [{ productId: 'p1', quantity: 2 }], status: 'COMPLETED', paymentDetails: [], customerId: null },
     });
-    mockPrisma.refund.update.mockResolvedValue({ id: 'r1', status: 'REJECTED' });
+    mockPrisma.refund.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.refund.findUnique.mockResolvedValue({ id: 'r1', status: 'REJECTED' });
     mockPrisma.auditLog.create.mockResolvedValue({});
-    expect((await saleService.setRefundStatus('r1', SHOP, USER, 'REJECTED')).status).toBe('REJECTED');
+    expect((await saleService.setRefundStatus('r1', SHOP, USER, 'REJECTED'))!.status).toBe('REJECTED');
   });
 });

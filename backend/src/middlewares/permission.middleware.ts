@@ -94,7 +94,7 @@ export async function enforceShopSubscription(shopId: string, req: Request, res:
   return false;
 }
 
-export type EntityType = 'sale' | 'product' | 'product-unit' | 'customer' | 'expense' | 'loan' | 'employee' | 'receipt' | 'supplier' | 'purchase' | 'category' | 'refund';
+export type EntityType = 'sale' | 'product' | 'product-unit' | 'customer' | 'expense' | 'loan' | 'employee' | 'receipt' | 'supplier' | 'purchase' | 'category' | 'refund' | 'supplier-return';
 
 const ENTITY_RESOLVERS: Record<EntityType, (id: string) => Promise<{ shopId: string } | null>> = {
   sale: (id) => prisma.sale.findUnique({ where: { id }, select: { shopId: true } }),
@@ -113,6 +113,7 @@ const ENTITY_RESOLVERS: Record<EntityType, (id: string) => Promise<{ shopId: str
   purchase: (id) => prisma.purchase.findUnique({ where: { id }, select: { shopId: true } }),
   category: (id) => prisma.category.findUnique({ where: { id }, select: { shopId: true } }),
   refund: (id) => prisma.refund.findUnique({ where: { id }, select: { shopId: true } }),
+  'supplier-return': (id) => prisma.supplierReturn.findUnique({ where: { id }, select: { shopId: true } }),
 };
 
 export function requireRoles(...roles: RoleType[]) {

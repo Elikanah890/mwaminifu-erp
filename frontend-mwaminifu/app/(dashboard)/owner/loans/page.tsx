@@ -30,7 +30,7 @@ export default function OwnerLoansPage() {
   const [historyTarget, setHistoryTarget] = useState<Loan | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [form, setForm] = useState({ lender: '', amount: '', interestRate: '', dueDate: '', notes: '' });
+  const [form, setForm] = useState({ lender: '', amount: '', interestRate: '', dueDate: '', notes: '', method: 'bank' });
   const [repayAmount, setRepayAmount] = useState('');
   const [lenders, setLenders] = useState<LenderSummary[]>([]);
 
@@ -54,13 +54,13 @@ export default function OwnerLoansPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ lender: '', amount: '', interestRate: '', dueDate: '', notes: '' });
+    setForm({ lender: '', amount: '', interestRate: '', dueDate: '', notes: '', method: 'bank' });
     setAddOpen(true);
   };
 
   const openEdit = (l: Loan) => {
     setEditing(l);
-    setForm({ lender: l.lender, amount: String(l.amount), interestRate: String(l.interestRate), dueDate: l.dueDate ? l.dueDate.slice(0, 10) : '', notes: l.notes ?? '' });
+    setForm({ lender: l.lender, amount: String(l.amount), interestRate: String(l.interestRate), dueDate: l.dueDate ? l.dueDate.slice(0, 10) : '', notes: l.notes ?? '', method: 'bank' });
     setAddOpen(true);
   };
 
@@ -69,7 +69,7 @@ export default function OwnerLoansPage() {
     setSubmitting(true);
     try {
       const matchedLender = lenders.find((l) => l.name.toLowerCase() === form.lender.trim().toLowerCase());
-      const body = { lender: form.lender, lenderContactId: matchedLender?.contactId,  amount: Number(form.amount), interestRate: Number(form.interestRate) || 0, dueDate: form.dueDate || undefined, notes: form.notes || undefined };
+      const body = { lender: form.lender, lenderContactId: matchedLender?.contactId,  amount: Number(form.amount), interestRate: Number(form.interestRate) || 0, dueDate: form.dueDate || undefined, notes: form.notes || undefined, method: form.method };
       if (editing) {
         await apiClient.put(`/loans/${editing.id}`, body);
         toast(t('savedChanges'), 'success');

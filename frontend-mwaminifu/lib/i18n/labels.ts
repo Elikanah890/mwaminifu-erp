@@ -222,6 +222,7 @@ const EXPENSE_CATEGORY_SW: Record<string, string> = {
   Restocking: 'Ununuzi wa bidhaa',
   Food: 'Chakula',
   Other: 'Nyingine',
+  STOCK_COUNT: 'Upungufu wa hesabu',
 };
 
 /** Localized expense-category name for the selected locale. */

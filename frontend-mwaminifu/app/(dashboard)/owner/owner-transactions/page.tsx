@@ -91,7 +91,12 @@ export default function OwnerTransactionsPage() {
         type: form.type,
         amount: Number(form.amount),
         method: form.method,
-        transactionDate: form.date,
+        transactionDate: (() => {
+          const now = new Date();
+          const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+          const time = form.date === today ? now.toTimeString().slice(0, 5) : '12:00';
+          return new Date(`${form.date}T${time}:00`).toISOString();
+        })(),
         note: form.note || undefined,
       });
       toast(t('ownerTransactionRecorded'), 'success');

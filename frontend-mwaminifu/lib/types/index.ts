@@ -588,6 +588,10 @@ export interface Shift {
   countedCash?: number | null;
   expectedCash?: number | null;
   discrepancy?: number | null;
+  discrepancyNote?: string | null;
+  discrepancyDecision?: string | null;
+  discrepancyDecidedBy?: string | null;
+  discrepancyDecidedAt?: string | null;
   isActive: boolean;
   startedAt: string;
   closedAt?: string | null;
@@ -878,6 +882,7 @@ export interface CashSummary {
   totalOut: number;
   closingBalance: number;
   transactionCount: number;
+  accounts?: { drawer: number; mpesa: number; mixx: number; bank: number; other: number; total: number };
 }
 
 export interface ReceivablesAging {

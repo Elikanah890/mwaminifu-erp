@@ -8,6 +8,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { auditService } from './audit.service';
 import { expenseService } from './expense.service';
+import { resolveShiftId } from '../utils/shift';
 
 export type PurchaseItem = {
   productId: string;
@@ -196,9 +197,11 @@ export class PurchaseService {
           },
         });
         if (amountPaid > 0) {
+          const shiftId = await resolveShiftId(tx, userId, shopId);
           await tx.cashTransaction.create({
             data: {
               shopId,
+              shiftId,
               type: 'PURCHASE',
               method,
               amount: -amountPaid,
@@ -497,9 +500,11 @@ export class PurchaseService {
       const method = (data.method || 'cash').toLowerCase();
       const paidAt = data.date ? new Date(data.date) : new Date();
       const typeLabel = purchase.type === 'ASSET' ? 'Manunuzi ya mali za biashara' : purchase.type === 'OTHER' ? 'Manunuzi mengine' : 'Manunuzi ya bidhaa';
+      const shiftId = await resolveShiftId(tx, userId, purchase.shopId);
       await tx.cashTransaction.create({
         data: {
           shopId: purchase.shopId,
+          shiftId,
           type: 'PURCHASE',
           method,
           amount: -amount,

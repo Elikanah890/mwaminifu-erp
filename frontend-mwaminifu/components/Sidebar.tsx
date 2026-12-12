@@ -177,7 +177,6 @@ const EMPLOYEE_NAV: NavGroup[] = [
     section: 'reports',
     items: [
       { href: '/employee/reports', label: 'myActivity', icon: <BarChart3 size={18} />, permission: 'reports:sales' },
-      { href: '/employee/reports/inventory', label: 'inventory', icon: <Boxes size={18} />, permission: 'reports:inventory' },
       { href: '/employee/reports/credit', label: 'creditReport', icon: <CreditCard size={18} />, permission: 'reports:credit' },
     ],
   },

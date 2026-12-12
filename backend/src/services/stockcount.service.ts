@@ -144,7 +144,8 @@ export class StockCountService {
           data: {
             productId: item.productId,
             shopId,
-            quantityChange: variance,
+            source: 'STOCK_COUNT',
+          quantityChange: variance,
             reason: variance < 0 ? 'Stock count shortage' : 'Stock count surplus',
             performedBy: userId,
           },

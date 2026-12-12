@@ -1,4 +1,5 @@
 import prisma from '../config/database';
+import { computeCogs, computeProfitSummary } from '../utils/profit';
 
 /**
  * Single source of truth for balance-sheet figures used by the dashboard,
@@ -54,6 +55,43 @@ export class FinancialsService {
     return (cash._sum.amount || 0) + capitalNet;
   }
 
+  /** Cash balances by money account: drawer, mobile money, Mixx, bank. */
+  async getCashAccounts(shopId: string, asOf?: Date) {
+    const dateFilter = asOf ? { createdAt: { lte: asOf } } : {};
+    const [cash, capital] = await Promise.all([
+      prisma.cashTransaction.findMany({
+        where: { shopId, ...dateFilter },
+        select: { amount: true, method: true },
+      }),
+      prisma.ownerCapitalTransaction.findMany({
+        where: { shopId, ...dateFilter },
+        select: { type: true, amount: true, method: true },
+      }),
+    ]);
+    const buckets = { drawer: 0, mpesa: 0, mixx: 0, bank: 0, other: 0 };
+    const bucket = (method?: string | null) => {
+      const value = (method || 'cash').toLowerCase();
+      if (value === 'cash') return 'drawer';
+      if (value === 'mobile') return 'mpesa';
+      if (value === 'mixx' || value === 'tigo') return 'mixx';
+      if (value === 'bank' || value === 'card') return 'bank';
+      if (['mpesa', 'airtel', 'halopesa'].includes(value)) return 'mpesa';
+      return 'other';
+    };
+    for (const tx of cash) {
+      buckets[bucket(tx.method)] += tx.amount;
+    }
+    for (const tx of capital) {
+      if (tx.type === 'OPENING_STOCK') continue;
+      const amount = tx.type === 'DRAWING' ? -Math.abs(tx.amount) : Math.abs(tx.amount);
+      buckets[bucket(tx.method)] += amount;
+    }
+    return {
+      ...buckets,
+      total: buckets.drawer + buckets.mpesa + buckets.mixx + buckets.bank + buckets.other,
+    };
+  }
+
   /** Outstanding supplier payables (cancelled purchases excluded). */
   async getSupplierPayables(shopId: string): Promise<number> {
     const purchases = await prisma.purchase.findMany({
@@ -69,6 +107,70 @@ export class FinancialsService {
       (sum, p) => sum + Math.max(0, p.total - p.amountPaid - (p.returnedValue || 0)),
       0
     );
+  }
+
+  /**
+   * One profit calculation for every page.
+   * Revenue − COGS = gross profit; − approved expenses − stock losses = net profit.
+   */
+  async getProfitForRange(shopId: string, fromDate: Date, toDate: Date) {
+    const [sales, saleItems, expenses, damages, adjustments] = await Promise.all([
+      prisma.sale.findMany({
+        where: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } },
+        select: { grandTotal: true, discount: true },
+      }),
+      prisma.saleItem.findMany({
+        where: { sale: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } } },
+        select: { quantity: true, costPrice: true, baseUnitsPerConfig: true },
+      }),
+      prisma.expense.findMany({
+        where: { shopId, deletedAt: null, approvalStatus: 'APPROVED', expenseDate: { gte: fromDate, lte: toDate } },
+        select: { amount: true, category: true },
+      }),
+      prisma.damageReport.findMany({
+        where: { shopId, status: 'APPROVED', decidedAt: { gte: fromDate, lte: toDate } },
+        select: { lossAmount: true },
+      }),
+      prisma.stockAdjustment.findMany({
+        where: { shopId, createdAt: { gte: fromDate, lte: toDate }, quantityChange: { lt: 0 }, source: 'MANUAL' },
+        select: { quantityChange: true, product: { select: { costPrice: true } } },
+      }),
+    ]);
+
+    const totalRevenue = sales.reduce((sum, sale) => sum + sale.grandTotal, 0);
+    const totalDiscounts = sales.reduce((sum, sale) => sum + sale.discount, 0);
+    const totalExpenses = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+    const cogs = computeCogs(saleItems);
+    const damageLosses = damages.reduce((sum, report) => sum + (report.lossAmount || 0), 0);
+    const adjustmentLosses = adjustments.reduce(
+      (sum, adjustment) => sum + Math.abs(adjustment.quantityChange) * (adjustment.product?.costPrice || 0),
+      0
+    );
+    const totalStockLosses = Math.round((damageLosses + adjustmentLosses) * 100) / 100;
+    const profit = computeProfitSummary(totalRevenue, cogs, totalExpenses, totalStockLosses);
+
+    return {
+      summary: {
+        totalRevenue,
+        totalDiscounts,
+        totalExpenses,
+        totalStockLosses,
+        damageLosses,
+        adjustmentLosses,
+        cogs: profit.cogs,
+        grossProfit: profit.grossProfit,
+        netProfit: profit.netProfit,
+        grossMargin: profit.grossMargin,
+        netMargin: profit.netMargin,
+        estimatedProfit: profit.netProfit,
+      },
+      expensesByCategory: Object.entries(
+        expenses.reduce((acc, expense) => {
+          acc[expense.category] = (acc[expense.category] || 0) + expense.amount;
+          return acc;
+        }, {} as Record<string, number>)
+      ).map(([category, total]) => ({ category, total })),
+    };
   }
 
   async getValuation(shopId: string, asOf?: Date) {

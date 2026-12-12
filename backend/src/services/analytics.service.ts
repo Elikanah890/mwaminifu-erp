@@ -199,7 +199,8 @@ export class AnalyticsService {
   async profit(shopId: string, period: Period = 'month', from?: string, to?: string) {
     const { from: fromDate, to: toDate } = this.resolveRange(period, from, to);
 
-    const [sales, saleItems, expenses] = await Promise.all([
+    const [profitData, sales, saleItems, expenses] = await Promise.all([
+      financialsService.getProfitForRange(shopId, fromDate, toDate),
       prisma.sale.findMany({
         where: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } },
         select: { grandTotal: true, discount: true, saleDate: true },
@@ -210,18 +211,17 @@ export class AnalyticsService {
         select: { quantity: true, costPrice: true, total: true, baseUnitsPerConfig: true, productId: true, product: { select: { name: true, category: { select: { name: true } } } } },
       }),
       prisma.expense.findMany({
-        where: { shopId, deletedAt: null, expenseDate: { gte: fromDate, lte: toDate } },
+        where: { shopId, deletedAt: null, approvalStatus: 'APPROVED', expenseDate: { gte: fromDate, lte: toDate } },
         select: { amount: true, category: true },
       }),
     ]);
 
-    const totalRevenue = sales.reduce((s, x) => s + x.grandTotal, 0);
-    const totalDiscounts = sales.reduce((s, x) => s + x.discount, 0);
-    const cogs = computeCogs(saleItems);
-    const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
-    const profitSummary = computeProfitSummary(totalRevenue, cogs, totalExpenses);
-    const grossProfit = profitSummary.grossProfit;
-    const netProfit = profitSummary.netProfit;
+    const totalRevenue = profitData.summary.totalRevenue;
+    const totalDiscounts = profitData.summary.totalDiscounts;
+    const cogs = profitData.summary.cogs;
+    const totalExpenses = profitData.summary.totalExpenses;
+    const grossProfit = profitData.summary.grossProfit;
+    const netProfit = profitData.summary.netProfit;
 
     // Profit trend
     const trendMap: Record<string, { revenue: number; profit: number }> = {};
@@ -267,7 +267,7 @@ export class AnalyticsService {
 
     return {
       period,
-      summary: { totalRevenue, totalDiscounts, cogs, grossProfit, totalExpenses, netProfit, grossMargin: totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0, netMargin: totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0 },
+      summary: { totalRevenue, totalDiscounts, cogs, grossProfit, totalExpenses, totalStockLosses: profitData.summary.totalStockLosses, netProfit, grossMargin: totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0, netMargin: totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0 },
       trend,
       perProduct,
       perCategory,
@@ -282,29 +282,18 @@ export class AnalyticsService {
   async financeOverview(shopId: string, period: Period = 'month', from?: string, to?: string) {
     const { from: fromDate, to: toDate } = this.resolveRange(period, from, to);
 
-    const [sales, saleItems, expenses, cashBalance, credit, loans, supplierPayables] = await Promise.all([
-      prisma.sale.aggregate({
-        where: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } },
-        _sum: { grandTotal: true },
-      }),
-      prisma.saleItem.findMany({
-        where: { sale: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } } },
-        select: { quantity: true, costPrice: true, baseUnitsPerConfig: true },
-      }),
-      prisma.expense.aggregate({
-        where: { shopId, deletedAt: null, expenseDate: { gte: fromDate, lte: toDate } },
-        _sum: { amount: true },
-      }),
+    const [profitData, cashBalance, credit, loans, supplierPayables] = await Promise.all([
+      financialsService.getProfitForRange(shopId, fromDate, toDate),
       financialsService.getCashBalance(shopId),
       prisma.customer.aggregate({ where: { shopId, isArchived: false }, _sum: { outstandingBalance: true } }),
       prisma.loan.aggregate({ where: { shopId, status: 'ACTIVE' }, _sum: { remainingBalance: true } }),
       financialsService.getSupplierPayables(shopId),
     ]);
 
-    const revenue = sales._sum.grandTotal || 0;
-    const totalExpenses = expenses._sum.amount || 0;
-    const cogs = computeCogs(saleItems);
-    const profit = computeProfitSummary(revenue, cogs, totalExpenses);
+    const revenue = profitData.summary.totalRevenue;
+    const totalExpenses = profitData.summary.totalExpenses;
+    const cogs = profitData.summary.cogs;
+    const profit = { grossProfit: profitData.summary.grossProfit, netProfit: profitData.summary.netProfit, grossMargin: profitData.summary.grossMargin, netMargin: profitData.summary.netMargin, cogs };
     const receivables = credit._sum.outstandingBalance || 0;
     const outstandingLoans = loans._sum.remainingBalance || 0;
 

@@ -59,8 +59,21 @@ export class ShiftController {
         where: { userId, ...(shopId ? { shopId } : {}), isActive: true },
         orderBy: { startedAt: 'desc' },
       });
+      let withExpected = activeShift;
+      if (activeShift) {
+        const movement = await prisma.cashTransaction.aggregate({
+          where: {
+            shopId: activeShift.shopId,
+            shiftId: activeShift.id,
+            method: 'cash',
+            type: { in: ['SALE', 'CREDIT_COLLECTION', 'REFUND', 'ADJUSTMENT', 'EXPENSE', 'PURCHASE'] },
+          },
+          _sum: { amount: true },
+        });
+        withExpected = { ...activeShift, expectedCash: activeShift.openingCashBalance + (movement._sum.amount ?? 0) };
+      }
 
-      res.json({ success: true, data: activeShift, timestamp: new Date().toISOString() });
+      res.json({ success: true, data: withExpected, timestamp: new Date().toISOString() });
     } catch (error) {
       next(error);
     }
@@ -127,8 +140,9 @@ export class ShiftController {
 
   async closeShift(req: Request, res: Response, next: NextFunction) {
     try {
-      const rawCounted = (req.body as { countedCash?: number | string }).countedCash;
+      const rawCounted = (req.body as { countedCash?: number | string; note?: string }).countedCash;
       const countedCash = Number(rawCounted);
+      const note = String((req.body as { note?: string }).note || '').trim() || null;
       const user = req.user as { userId?: string; shopId?: string } | undefined;
       const userId = user?.userId;
       // requireBodyShopAccess has already validated access and set params.shopId.
@@ -182,7 +196,12 @@ export class ShiftController {
         select: { name: true },
       });
       const cashMovement = await prisma.cashTransaction.aggregate({
-        where: { shopId, userId, createdAt: { gte: shift.startedAt } },
+        where: {
+          shopId,
+          shiftId: shift.id,
+          method: 'cash',
+          type: { in: ['SALE', 'CREDIT_COLLECTION', 'REFUND', 'ADJUSTMENT', 'EXPENSE', 'PURCHASE'] },
+        },
         _sum: { amount: true },
       });
       const expectedCash = shift.openingCashBalance + (cashMovement._sum.amount ?? 0);
@@ -195,6 +214,7 @@ export class ShiftController {
             countedCash,
             expectedCash,
             discrepancy,
+            discrepancyNote: note,
             isActive: false,
             closedAt: new Date(),
           },
@@ -226,6 +246,47 @@ export class ShiftController {
     } catch (error: unknown) {
       next(error);
     }
+  }
+
+  async decideDiscrepancy(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { decision, note } = req.body as { decision?: string; note?: string };
+      const allowed = ['ACCEPTED', 'EMPLOYEE_PAYS', 'INVESTIGATE'];
+      if (!decision || !allowed.includes(decision)) {
+        res.status(422).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid discrepancy decision' }, timestamp: new Date().toISOString() });
+        return;
+      }
+      const userId = (req.user as { userId?: string }).userId;
+      const existing = await prisma.shift.findUnique({ where: { id: req.params.id }, include: { shop: { select: { ownerId: true } } } });
+      if (!existing || existing.shop.ownerId !== userId) {
+        res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Shift not found' }, timestamp: new Date().toISOString() });
+        return;
+      }
+      if (existing.discrepancyDecision) {
+        res.status(409).json({ success: false, error: { code: 'CONFLICT', message: 'This discrepancy has already been decided' }, timestamp: new Date().toISOString() });
+        return;
+      }
+      const shift = await prisma.shift.update({
+        where: { id: req.params.id },
+        data: {
+          discrepancyDecision: decision,
+          discrepancyNote: note ? String(note).trim() : existing.discrepancyNote,
+          discrepancyDecidedBy: userId,
+          discrepancyDecidedAt: new Date(),
+        },
+      });
+      await prisma.auditLog.create({
+        data: {
+          shopId: existing.shopId,
+          userId,
+          action: 'SHIFT_DISCREPANCY_DECIDED',
+          entity: 'Shift',
+          entityId: shift.id,
+          newValue: { decision, note: note || null, discrepancy: existing.discrepancy },
+        },
+      });
+      res.json({ success: true, data: shift, timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
   }
 }
 

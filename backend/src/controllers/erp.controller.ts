@@ -205,6 +205,13 @@ export class CashController {
     } catch (error) { next(error); }
   }
 
+  async transfer(req: Request, res: Response, next: NextFunction) {
+    try {
+      const tx = await cashService.transferBetweenAccounts(req.params.shopId, req.user!.userId, req.body);
+      res.status(201).json({ success: true, data: tx, message: 'Transfer recorded', timestamp: new Date().toISOString() });
+    } catch (error) { next(error); }
+  }
+
   async reverse(req: Request, res: Response, next: NextFunction) {
     try {
       const tx = await cashService.reverseTransaction(req.params.shopId, req.user!.userId, req.params.id, req.body);

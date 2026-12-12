@@ -8,6 +8,7 @@ import { sellingUnitCost, isBelowCost } from '../utils/pricing';
 import { maxLineDiscount } from '../utils/discount';
 import { isSameBusinessDay } from '../utils/report-period';
 import { approvalService } from './approval.service';
+import { resolveShiftId } from '../utils/shift';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -336,6 +337,7 @@ export class SaleService {
               productId: product.id,
               quantityChange: -totalBaseUnits,
               reason: 'Sale',
+              source: 'SALE',
               performedBy: userId,
               shopId,
             },
@@ -531,9 +533,11 @@ export class SaleService {
       for (const payment of data.payments) {
         const method = payment.method.toLowerCase();
         if (method === 'credit' || payment.amount <= 0) continue;
+        const shiftId = await resolveShiftId(tx, userId, shopId);
         await tx.cashTransaction.create({
           data: {
             shopId,
+            shiftId,
             type: 'SALE',
             method,
             amount: payment.amount,
@@ -952,47 +956,59 @@ export class SaleService {
       throw { status: 422, code: 'VALIDATION_ERROR', message: 'A refund reason is required' };
     }
 
-    // Determine the items and quantities to refund (defaults to full refund).
-    const refundLines: Array<{
-      productId: string;
-      name: string;
-      quantity: number;
-      baseUnits: number;
-      unitPrice: number;
-      total: number;
-      unit: string;
-    }> = [];
-
-    for (const item of sale.items) {
-      const requested = data.items?.find((ri) => ri.productId === item.productId);
-      const qty = requested ? requested.quantity : item.quantity;
-      if (!qty || qty <= 0) continue;
-      if (qty > item.quantity) {
-        throw {
-          status: 422,
-          code: 'BUSINESS_RULE_VIOLATION',
-          message: `Refund quantity for "${item.product.name}" exceeds the purchased quantity (${item.quantity})`,
-        };
-      }
-      refundLines.push({
-        productId: item.productId,
-        name: item.product.name,
-        quantity: qty,
-        baseUnits: qty * (item.baseUnitsPerConfig || 1),
-        unitPrice: item.unitPrice,
-        total: round2(qty * item.unitPrice),
-        unit: item.unit || item.product.unit,
-      });
-    }
-
-    if (refundLines.length === 0) {
-      throw { status: 422, code: 'VALIDATION_ERROR', message: 'No valid items to refund' };
-    }
-
-    const refundAmount = round2(refundLines.reduce((sum, l) => sum + l.total, 0));
     const status = data.status === 'PENDING' ? 'PENDING' : 'COMPLETED';
 
     const refund = await prisma.$transaction(async (tx) => {
+      // Lock the sale row for the rest of this transaction so refunds and voids
+      // on the same sale run one at a time, and confirm it is still COMPLETED.
+      await this.claimCompletedSale(tx, saleId, shopId);
+
+      // Quantities already refunded or awaiting approval cannot be refunded again.
+      const alreadyRefunded = await this.refundedQuantities(tx, saleId, ['PENDING', 'APPROVED', 'COMPLETED']);
+
+      // Determine the items and quantities to refund (defaults to everything
+      // still refundable).
+      const refundLines: Array<{
+        productId: string;
+        name: string;
+        quantity: number;
+        baseUnits: number;
+        unitPrice: number;
+        total: number;
+        unit: string;
+      }> = [];
+
+      for (const item of sale.items) {
+        const remaining = item.quantity - (alreadyRefunded.get(item.productId) || 0);
+        const requested = data.items?.find((ri) => ri.productId === item.productId);
+        const qty = requested ? requested.quantity : Math.max(remaining, 0);
+        if (!qty || qty <= 0) continue;
+        if (qty > remaining) {
+          throw {
+            status: 422,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: remaining <= 0
+              ? `"${item.product.name}" has already been fully refunded on this sale`
+              : `Refund quantity for "${item.product.name}" exceeds the quantity still refundable (${remaining})`,
+          };
+        }
+        refundLines.push({
+          productId: item.productId,
+          name: item.product.name,
+          quantity: qty,
+          baseUnits: qty * (item.baseUnitsPerConfig || 1),
+          unitPrice: item.unitPrice,
+          total: round2(qty * item.unitPrice),
+          unit: item.unit || item.product.unit,
+        });
+      }
+
+      if (refundLines.length === 0) {
+        throw { status: 422, code: 'VALIDATION_ERROR', message: 'No items left to refund on this sale' };
+      }
+
+      const refundAmount = round2(refundLines.reduce((sum, l) => sum + l.total, 0));
+      const priorRefunded = await this.completedRefundTotal(tx, saleId);
       const refundNumber = generateReceiptNumber().replace('INV', 'RFD');
 
       const created = await tx.refund.create({
@@ -1013,13 +1029,9 @@ export class SaleService {
       });
 
       if (status === 'COMPLETED') {
-        await this.applyRefundEffects(tx, shopId, sale, refundLines, refundAmount, userId, data.reason as string, refundNumber, 'REFUND');
+        await this.applyRefundEffects(tx, shopId, sale, refundLines, refundAmount, userId, data.reason as string, refundNumber, 'REFUND', priorRefunded);
 
-        const isFullRefund = sale.items.every((i) => {
-          const line = refundLines.find((l) => l.productId === i.productId);
-          return line && line.quantity >= i.quantity;
-        });
-        if (isFullRefund) {
+        if (await this.isFullyRefunded(tx, saleId, sale.items)) {
           await tx.sale.update({
             where: { id: saleId },
             data: { status: 'REFUNDED', refundReason: data.reason, refundedAt: new Date() },
@@ -1063,8 +1075,68 @@ export class SaleService {
   }
 
   /**
+   * Marks the sale as "being changed" and locks its row until the transaction
+   * ends. Concurrent refunds/voids/approvals on the same sale therefore run one
+   * after another, and each re-checks that the sale is still COMPLETED.
+   */
+  private async claimCompletedSale(tx: Prisma.TransactionClient, saleId: string, shopId: string) {
+    const claimed = await tx.sale.updateMany({
+      where: { id: saleId, shopId, status: 'COMPLETED' },
+      data: { updatedAt: new Date() },
+    });
+    if (claimed.count === 0) {
+      throw { status: 409, code: 'CONFLICT', message: 'This sale is no longer completed. Refresh and try again.' };
+    }
+  }
+
+  /** Sum of refunded quantities per product for a sale, for the given refund statuses. */
+  private async refundedQuantities(
+    tx: Prisma.TransactionClient,
+    saleId: string,
+    statuses: Array<'PENDING' | 'APPROVED' | 'COMPLETED'>,
+    excludeRefundId?: string
+  ): Promise<Map<string, number>> {
+    const refunds = await tx.refund.findMany({
+      where: { saleId, status: { in: statuses }, ...(excludeRefundId ? { id: { not: excludeRefundId } } : {}) },
+      select: { items: true },
+    });
+    const totals = new Map<string, number>();
+    for (const r of refunds || []) {
+      for (const line of (r.items as Array<{ productId?: string; quantity?: number }>) || []) {
+        if (!line?.productId) continue;
+        totals.set(line.productId, (totals.get(line.productId) || 0) + Number(line.quantity || 0));
+      }
+    }
+    return totals;
+  }
+
+  /** Money already returned on a sale by completed refunds. */
+  private async completedRefundTotal(tx: Prisma.TransactionClient, saleId: string, excludeRefundId?: string): Promise<number> {
+    const agg = await tx.refund.aggregate({
+      where: { saleId, status: 'COMPLETED', ...(excludeRefundId ? { id: { not: excludeRefundId } } : {}) },
+      _sum: { amount: true },
+    });
+    return round2(Number(agg?._sum?.amount || 0));
+  }
+
+  /** True when completed refunds now cover every item of the sale. */
+  private async isFullyRefunded(
+    tx: Prisma.TransactionClient,
+    saleId: string,
+    items: Array<{ productId: string; quantity: number }>
+  ): Promise<boolean> {
+    const done = await this.refundedQuantities(tx, saleId, ['COMPLETED']);
+    return items.every((i) => (done.get(i.productId) || 0) >= i.quantity);
+  }
+
+  /**
    * Applies the operational and financial effects of a completed refund or void:
    * restores inventory, reverses customer credit, and records the cash movement.
+   *
+   * `priorRefunded` is the money already returned on this sale by earlier
+   * completed refunds. Refunds draw on the credit portion first, then on the
+   * other payment methods in order, so successive partial refunds never
+   * reverse more credit or cash than the customer actually paid that way.
    */
   private async applyRefundEffects(
     tx: Prisma.TransactionClient,
@@ -1075,7 +1147,8 @@ export class SaleService {
     userId: string,
     reason: string,
     reference: string,
-    type: 'REFUND' | 'VOID'
+    type: 'REFUND' | 'VOID',
+    priorRefunded = 0
   ) {
     for (const line of lines) {
       const product = await tx.product.findUnique({ where: { id: line.productId } });
@@ -1098,6 +1171,7 @@ export class SaleService {
           productId: line.productId,
           quantityChange: baseUnits,
           reason: `${type}: ${reason}`,
+          source: 'SALE',
           performedBy: userId,
           shopId: product.shopId,
         },
@@ -1119,8 +1193,12 @@ export class SaleService {
     // Reverse customer credit if the original sale included a credit payment.
     const payments = (sale.paymentDetails as Array<{ method: string; amount: number }>) || [];
     const creditPaid = payments.find((p) => p.method && p.method.toLowerCase() === 'credit');
-    if (sale.customerId && creditPaid && creditPaid.amount > 0) {
-      const creditToReverse = Math.min(round2(creditPaid.amount), refundAmount);
+    const creditTotal = creditPaid && creditPaid.amount > 0 ? round2(creditPaid.amount) : 0;
+    const creditAlreadyReversed = Math.min(creditTotal, priorRefunded);
+    let creditReversed = 0;
+    if (sale.customerId && creditTotal > 0) {
+      const creditToReverse = round2(Math.min(creditTotal - creditAlreadyReversed, refundAmount));
+      creditReversed = Math.max(creditToReverse, 0);
       if (creditToReverse > 0) {
         const customer = await tx.customer.update({
           where: { id: sale.customerId },
@@ -1143,17 +1221,24 @@ export class SaleService {
       }
     }
 
-    // Reverse the non-credit portions using their original payment methods.
-    let remaining = refundAmount;
+    // Reverse the non-credit portions using their original payment methods,
+    // skipping whatever earlier refunds already took from them.
+    let remaining = round2(refundAmount - creditReversed);
+    let alreadyTaken = round2(Math.max(priorRefunded - creditTotal, 0));
     for (const payment of payments) {
       if (remaining <= 0) break;
       const method = (payment.method || '').toLowerCase();
       if (!method || method === 'credit' || payment.amount <= 0) continue;
-      const part = Math.min(round2(payment.amount), remaining);
+      const skip = Math.min(round2(payment.amount), alreadyTaken);
+      alreadyTaken = round2(alreadyTaken - skip);
+      const available = round2(payment.amount - skip);
+      const part = Math.min(available, remaining);
       if (part <= 0) continue;
+      const shiftId = await resolveShiftId(tx, userId, shopId);
       await tx.cashTransaction.create({
         data: {
           shopId,
+          shiftId,
           type: type === 'VOID' ? 'ADJUSTMENT' : 'REFUND',
           method,
           amount: -part,
@@ -1195,16 +1280,36 @@ export class SaleService {
     }));
 
     const updated = await prisma.$transaction(async (tx) => {
-      await this.applyRefundEffects(tx, shopId, sale, voidLines, sale.grandTotal, userId, reason, sale.receiptNumber || sale.id, 'VOID');
-
-      const updatedSale = await tx.sale.update({
-        where: { id: saleId },
+      // Flip COMPLETED -> VOIDED atomically. A second (double-tapped or retried)
+      // void finds nothing to update and stops before reversing anything again.
+      const claimed = await tx.sale.updateMany({
+        where: { id: saleId, shopId, status: 'COMPLETED' },
         data: {
           status: 'VOIDED',
           refundReason: reason,
           refundedAt: new Date(),
         },
       });
+      if (claimed.count === 0) {
+        throw { status: 409, code: 'CONFLICT', message: 'This sale has already been voided or refunded.' };
+      }
+
+      // A void reverses the whole sale, so it cannot follow a partial refund
+      // (the refunded part would be returned twice).
+      const activeRefunds = await tx.refund.count({
+        where: { saleId, status: { in: ['PENDING', 'APPROVED', 'COMPLETED'] } },
+      });
+      if (activeRefunds > 0) {
+        throw {
+          status: 422,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message: 'Mauzo haya tayari yana marejesho. Tumia Bidhaa Zilizorudishwa na Pesa Kurudishwa kwa bidhaa zilizobaki.',
+        };
+      }
+
+      await this.applyRefundEffects(tx, shopId, sale, voidLines, sale.grandTotal, userId, reason, sale.receiptNumber || sale.id, 'VOID');
+
+      const updatedSale = await tx.sale.findUnique({ where: { id: saleId } });
 
       await tx.activityLog.create({
         data: {
@@ -1299,9 +1404,21 @@ export class SaleService {
       throw { status: 422, code: 'BUSINESS_RULE_VIOLATION', message: `Cannot change a refund that is already ${refund.status}` };
     }
 
+    const alreadyDecided = {
+      status: 422,
+      code: 'BUSINESS_RULE_VIOLATION',
+      message: 'This refund has already been decided. Refresh and try again.',
+    };
+
     if (status === 'REJECTED') {
       const updated = await prisma.$transaction(async (tx) => {
-        const res = await tx.refund.update({ where: { id: refundId }, data: { status: 'REJECTED', approvedBy: userId, notes: note || refund.notes } });
+        // Only a still-PENDING refund can be rejected (guards double clicks).
+        const claimed = await tx.refund.updateMany({
+          where: { id: refundId, shopId, status: 'PENDING' },
+          data: { status: 'REJECTED', approvedBy: userId, notes: note || refund.notes },
+        });
+        if (claimed.count === 0) throw alreadyDecided;
+        const res = await tx.refund.findUnique({ where: { id: refundId } });
         await tx.auditLog.create({
           data: { shopId, userId, action: 'REFUND_REJECTED', entity: 'Refund', entityId: refundId, oldValue: { status: 'PENDING' }, newValue: { status: 'REJECTED', refundNumber: refund.refundNumber, amount: refund.amount, customerName: refund.customer?.name ?? null, receiptNumber: refund.sale?.receiptNumber ?? null } },
         });
@@ -1313,24 +1430,39 @@ export class SaleService {
     // APPROVED (COMPLETED) — apply the financial/stock effects now.
     const lines = (refund.items as Array<{ productId: string; quantity: number; total: number }>) || [];
     const updated = await prisma.$transaction(async (tx) => {
-      await this.applyRefundEffects(tx, shopId, refund.sale, lines, refund.amount, userId, refund.reason || 'Approved refund', refund.refundNumber || refund.id, 'REFUND');
-
-      const saleLines = lines.map((l) => ({ productId: l.productId, quantity: l.quantity }));
-      const fullRefund = refund.sale.items.every((i) => {
-        const line = saleLines.find((l) => l.productId === i.productId);
-        return line && line.quantity >= i.quantity;
+      // Lock the sale (it must still be COMPLETED, e.g. not voided meanwhile),
+      // then flip PENDING -> COMPLETED atomically so a second approval stops here.
+      await this.claimCompletedSale(tx, refund.saleId, shopId);
+      const claimed = await tx.refund.updateMany({
+        where: { id: refundId, shopId, status: 'PENDING' },
+        data: { status: 'COMPLETED', approvedBy: userId, approvedAt: new Date(), notes: note || refund.notes },
       });
-      if (fullRefund && refund.sale.status === 'COMPLETED') {
+      if (claimed.count === 0) throw alreadyDecided;
+
+      // Never let completed refunds exceed what was sold (protects older data
+      // created before pending refunds reserved their quantities).
+      const done = await this.refundedQuantities(tx, refund.saleId, ['COMPLETED']);
+      for (const item of refund.sale.items) {
+        if ((done.get(item.productId) || 0) > item.quantity) {
+          throw {
+            status: 422,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Approving this refund would return more items than were sold on this sale.',
+          };
+        }
+      }
+
+      const priorRefunded = await this.completedRefundTotal(tx, refund.saleId, refundId);
+      await this.applyRefundEffects(tx, shopId, refund.sale, lines, refund.amount, userId, refund.reason || 'Approved refund', refund.refundNumber || refund.id, 'REFUND', priorRefunded);
+
+      if (await this.isFullyRefunded(tx, refund.saleId, refund.sale.items)) {
         await tx.sale.update({
           where: { id: refund.saleId },
           data: { status: 'REFUNDED', refundReason: refund.reason, refundedAt: new Date() },
         });
       }
 
-      const res = await tx.refund.update({
-        where: { id: refundId },
-        data: { status: 'COMPLETED', approvedBy: userId, approvedAt: new Date(), notes: note || refund.notes },
-      });
+      const res = await tx.refund.findUnique({ where: { id: refundId } });
 
       await tx.auditLog.create({
         data: { shopId, userId, action: 'REFUND_APPROVED', entity: 'Refund', entityId: refundId, oldValue: { status: 'PENDING' }, newValue: { status: 'COMPLETED', refundNumber: refund.refundNumber, amount: refund.amount, customerName: refund.customer?.name ?? null, receiptNumber: refund.sale?.receiptNumber ?? null } },

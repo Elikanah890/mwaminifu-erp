@@ -1,4 +1,5 @@
 import prisma from '../config/database';
+import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { auditService } from './audit.service';
 import { financialsService } from './financials.service';
@@ -45,6 +46,7 @@ export class CashService {
     const ownerEntries = ownerTransactions
       .filter((t) => !fromDate || t.transactionDate >= fromDate)
       .filter((t) => !toDate || t.transactionDate <= toDate)
+      .filter((t) => t.type !== 'OPENING_STOCK')
       .filter((t) => !filters.type || filters.type === `OWNER_${t.type}`)
       .map((t) => ({
         id: `owner:${t.id}`,
@@ -210,6 +212,7 @@ export class CashService {
     let totalIn = 0;
     let totalOut = 0;
     for (const t of transactions) {
+      if (t.type === 'TRANSFER') continue;
       if (t.amount >= 0) totalIn += t.amount;
       else totalOut += Math.abs(t.amount);
     }
@@ -219,20 +222,24 @@ export class CashService {
       select: { type: true, amount: true },
     });
     for (const t of ownerTransactions) {
-      if (t.type === 'OPENING') continue; // already part of openingBalance
+      if (t.type === 'OPENING' || t.type === 'OPENING_STOCK') continue;
       if (t.type === 'DRAWING') totalOut += Math.abs(t.amount);
       else totalIn += Math.abs(t.amount);
     }
 
     // Authoritative balance (cash ledger + owner capital), shared with the
     // dashboard, finance overview and valuation.
-    const closingBalance = await financialsService.getCashBalance(shopId);
+    const [closingBalance, accounts] = await Promise.all([
+      financialsService.getCashBalance(shopId),
+      financialsService.getCashAccounts(shopId),
+    ]);
 
     return {
       openingBalance: openingToday,
       totalIn,
       totalOut,
       closingBalance,
+      accounts,
       transactionCount: transactions.length,
     };
   }
@@ -251,6 +258,35 @@ export class CashService {
     return (opening._sum.amount || 0) + (ownerOpening._sum.amount || 0);
   }
 
+  async transferBetweenAccounts(shopId: string, userId: string, data: { fromMethod: string; toMethod: string; amount: number; note?: string }) {
+    const amount = Math.abs(Number(data.amount) || 0);
+    const fromMethod = (data.fromMethod || '').toLowerCase();
+    const toMethod = (data.toMethod || '').toLowerCase();
+    const allowed = ['cash', 'mpesa', 'tigo', 'airtel', 'halopesa', 'mixx', 'card', 'bank'];
+    if (!amount || !allowed.includes(fromMethod) || !allowed.includes(toMethod) || fromMethod === toMethod) {
+      throw { status: 422, code: 'VALIDATION_ERROR', message: 'A valid amount and two different accounts are required' };
+    }
+    const reference = `TRF-${randomUUID()}`;
+    const note = data.note?.trim() || `Transfer ${fromMethod} → ${toMethod}`;
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.cashTransaction.create({
+        data: { shopId, type: 'TRANSFER', method: fromMethod, amount: -amount, reference, userId, note },
+      });
+      await tx.cashTransaction.create({
+        data: { shopId, type: 'TRANSFER', method: toMethod, amount, reference, userId, note },
+      });
+      return { reference, amount, fromMethod, toMethod };
+    });
+    await auditService.logDetailed({
+      shopId,
+      userId,
+      action: 'CASH_TRANSFER',
+      entity: 'CashTransaction',
+      newValue: { fromMethod, toMethod, amount, reference, note },
+    });
+    return result;
+  }
+
   async recordTransaction(
     shopId: string,
     userId: string,
@@ -261,7 +297,7 @@ export class CashService {
     }
 
     // Normalize sign: withdrawals/expenses/purchases are negative cash movements.
-    const negativeTypes = ['PURCHASE', 'EXPENSE', 'WITHDRAWAL', 'REFUND', 'LOAN_DISBURSEMENT'];
+    const negativeTypes = ['PURCHASE', 'EXPENSE', 'WITHDRAWAL', 'REFUND'];
     const amount = negativeTypes.includes(data.type) ? -Math.abs(data.amount) : Math.abs(data.amount);
 
     const transaction = await prisma.cashTransaction.create({
@@ -305,6 +341,9 @@ export class CashService {
     });
     if (!original) {
       throw { status: 404, code: 'NOT_FOUND', message: 'Cash transaction not found' };
+    }
+    if (original.type === 'TRANSFER') {
+      throw { status: 422, code: 'BUSINESS_RULE_VIOLATION', message: 'Transfers cannot be reversed individually. Create a reverse transfer instead.' };
     }
     if (original.type === 'ADJUSTMENT' && original.reference?.startsWith('REVERSAL:')) {
       throw { status: 422, code: 'BUSINESS_RULE_VIOLATION', message: 'A reversal entry cannot itself be reversed' };

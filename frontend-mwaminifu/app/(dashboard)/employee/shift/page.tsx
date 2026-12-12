@@ -30,6 +30,7 @@ export default function EmployeeShiftPage() {
   const [submitting, setSubmitting] = useState(false);
   const [opening, setOpening] = useState('');
   const [counted, setCounted] = useState('');
+  const [note, setNote] = useState('');
   const [result, setResult] = useState<CloseResult | null>(null);
 
   const load = () => {
@@ -82,9 +83,11 @@ export default function EmployeeShiftPage() {
       const res = await apiClient.put<{ shift: Shift; discrepancy: number }>(`/shifts/${activeShift.id}/close`, {
         shopId: activeShopId,
         countedCash: Number(counted),
+        note: note.trim() || undefined,
       });
       setResult(res.data ?? null);
       setCounted('');
+      setNote('');
       load();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -124,8 +127,16 @@ export default function EmployeeShiftPage() {
                     <div className="text-lg font-bold text-primary">{formatCurrency(activeShift.openingCashBalance)}</div>
                   </div>
                   <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">{t('expectedCash')}</label>
+                    <div className="text-lg font-bold text-secondary">{formatCurrency(activeShift.expectedCash ?? activeShift.openingCashBalance)}</div>
+                  </div>
+                  <div>
                     <label className="block text-sm font-medium text-foreground mb-1">{t('countedCash')}</label>
                     <input required type="number" min={0} value={counted} onChange={(e) => setCounted(e.target.value)} className="input-field" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">{t('discrepancyNote')}</label>
+                    <input value={note} onChange={(e) => setNote(e.target.value)} className="input-field" placeholder={t('discrepancyNoteHint')} />
                   </div>
                   <motion.button
                     type="submit"

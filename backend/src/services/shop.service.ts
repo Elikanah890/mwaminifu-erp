@@ -279,9 +279,14 @@ export class ShopService {
     const prevWeekExpenses = expOn(twoWeeksAgo, weekAgo);
 
     const grossProfitToday = todaySales - cogs;
-    const netProfitToday = grossProfitToday - todayExpensesAmount;
-    const yesterdayProfit = yesterdaySales - yesterdayCogs - yesterdayExpenses;
-    const weekProfit = weekSales - weekCogs - weekExpenses;
+    const todayProfitData = await financialsService.getProfitForRange(shopId, today, tomorrow);
+    const netProfitToday = todayProfitData.summary.netProfit;
+    const [yesterdayProfitData, weekProfitData] = await Promise.all([
+      financialsService.getProfitForRange(shopId, yesterday, today),
+      financialsService.getProfitForRange(shopId, weekAgo, tomorrow),
+    ]);
+    const yesterdayProfit = yesterdayProfitData.summary.netProfit;
+    const weekProfit = weekProfitData.summary.netProfit;
     const prevWeekProfit = prevWeekSales - prevWeekCogs - prevWeekExpenses;
 
     const creditGivenToday = await prisma.sale.aggregate({
@@ -437,7 +442,7 @@ export class ShopService {
     });
     const monthGlance = {
       sales: monthRevenue,
-      profit: monthRevenue - monthCogs - monthExpenses,
+      profit: (await financialsService.getProfitForRange(shopId, monthStart, new Date())).summary.netProfit,
       topCustomer: topCustomer?.name ?? null,
       topCustomerAmount: topCustomerGroup[0]?._sum.grandTotal ?? 0,
       bestProduct: bestProduct?.name ?? null,

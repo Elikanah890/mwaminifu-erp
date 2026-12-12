@@ -2,6 +2,7 @@ import prisma from '../config/database';
 import { Prisma } from '@prisma/client';
 import { auditService } from './audit.service';
 import { generateReceiptNumber } from '../utils/otp.util';
+import { resolveShiftId } from '../utils/shift';
 
 export class CustomerService {
   async listCustomers(shopId: string, filters: { page?: number; limit?: number; search?: string }) {
@@ -283,9 +284,11 @@ export class CustomerService {
         },
       });
 
+      const shiftId = await resolveShiftId(tx, userId, customer.shopId);
       await tx.cashTransaction.create({
         data: {
           shopId: customer.shopId,
+          shiftId,
           type: 'CREDIT_COLLECTION',
           method,
           amount: data.amount,

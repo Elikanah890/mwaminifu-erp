@@ -321,6 +321,7 @@ model StockAdjustment {
   product         Product   @relation(fields: [productId], references: [id])
   quantityChange  Float
   reason          String?
+  source          String   @default("MANUAL")
   performedBy     String
   performer       User      @relation(fields: [performedBy], references: [id])
   shopId          String
@@ -475,6 +476,7 @@ model Expense {
   description String?
   receiptUrl  String?
   paymentMethod String?
+  shiftId     String?
   personType String? // EMPLOYEE, SUPPLIER, CUSTOMER, CONTACT
   personId   String?
   personName String?
@@ -758,6 +760,10 @@ model Shift {
   countedCash   Float?
   expectedCash  Float?
   discrepancy   Float?
+  discrepancyNote String?
+  discrepancyDecision String?
+  discrepancyDecidedBy String?
+  discrepancyDecidedAt DateTime?
   cashSales     Float     @default(0)
   cashExpenses  Float     @default(0)
   cashRefunds   Float     @default(0)
@@ -981,6 +987,7 @@ model CashTransaction {
   method    String?  // cash, mpesa, tigo, airtel, halopesa, mixx, card, bank
   amount    Float
   reference String?
+  shiftId   String?
   userId    String?
   user      User?    @relation(fields: [userId], references: [id])
   note      String?

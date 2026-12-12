@@ -89,7 +89,7 @@ export class DamageService {
           shopId,
           name: `${product.name} (kasoro)`,
           categoryId: product.categoryId,
-          costPrice: product.costPrice,
+          costPrice: Number(data.damagedPrice || 0),
           sellingPrice: Number(data.damagedPrice || 0),
           minPrice: null,
           maxPrice: null,

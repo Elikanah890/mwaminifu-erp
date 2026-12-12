@@ -3,6 +3,7 @@ import { businessDateStart, businessDateEnd, resolveReportRange, isReportPeriod 
 import { Prisma } from '@prisma/client';
 import { auditService } from './audit.service';
 import { approvalService } from './approval.service';
+import { resolveShiftId } from '../utils/shift';
 
 /**
  * Built-in categories. `nameEn` is the stable value stored on expenses so
@@ -145,12 +146,13 @@ export class ExpenseService {
     to?: string;
     approvalStatus?: string;
     period?: string;
+    userId?: string;
   }) {
     const page = Math.max(1, Number(filters.page) || 1);
     const limit = Math.min(200, Math.max(1, Number(filters.limit) || 50));
     const skip = (page - 1) * limit;
 
-    const where: Prisma.ExpenseWhereInput = { shopId, deletedAt: null };
+    const where: Prisma.ExpenseWhereInput = { shopId, deletedAt: null, ...(filters.userId ? { userId: filters.userId } : {}) };
     if (filters.category) where.category = filters.category;
     if (filters.approvalStatus) where.approvalStatus = filters.approvalStatus;
     if (filters.period && isReportPeriod(filters.period)) {
@@ -211,6 +213,7 @@ export class ExpenseService {
 
     const approved = actorRole === 'BUSINESS_OWNER';
     const expenseDate = data.expenseDate ? new Date(data.expenseDate) : new Date();
+    const expenseShiftId = await resolveShiftId(prisma, userId, shopId);
     const expense = await prisma.$transaction(async (tx) => {
       const created = await tx.expense.create({
         data: {
@@ -222,6 +225,7 @@ export class ExpenseService {
           description: data.description,
           receiptUrl: data.receiptUrl,
           paymentMethod: data.paymentMethod || 'cash',
+          shiftId: expenseShiftId,
           personType: data.personType || null,
           personId: data.personId || null,
           personName: data.personName || null,
@@ -233,6 +237,7 @@ export class ExpenseService {
         await tx.cashTransaction.create({
           data: {
             shopId,
+            shiftId: expenseShiftId,
             type: 'EXPENSE',
             method: (data.paymentMethod || 'cash').toLowerCase(),
             amount: -Math.abs(data.amount),
@@ -340,9 +345,11 @@ export class ExpenseService {
           select: { amount: true, method: true },
         });
         if (cash && cash.amount < 0) {
+          const reversalShiftId = await resolveShiftId(tx, userId, expense.shopId);
           await tx.cashTransaction.create({
             data: {
               shopId: expense.shopId,
+              shiftId: reversalShiftId,
               type: 'ADJUSTMENT',
               method: cash.method ?? 'cash',
               amount: Math.abs(cash.amount),
@@ -401,9 +408,11 @@ export class ExpenseService {
 
       // Once approved, post the expense to the cash ledger as a cash outflow.
       if (approvalStatus === 'APPROVED') {
+        const shiftId = expense.shiftId ?? await resolveShiftId(tx, expense.userId, expense.shopId);
         await tx.cashTransaction.create({
           data: {
             shopId: expense.shopId,
+            shiftId,
             type: 'EXPENSE',
             method: (expense.paymentMethod || 'cash').toLowerCase(),
             amount: -Math.abs(expense.amount),

@@ -1,6 +1,6 @@
 import prisma from '../config/database';
 import { resolveReportRange, ReportPeriod } from '../utils/report-period';
-import { computeCogs, computeProfitSummary } from '../utils/profit';
+import { financialsService } from './financials.service';
 
 export class ReportService {
   async salesReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
@@ -51,55 +51,14 @@ export class ReportService {
 
   async profitReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
     const { fromDate, toDate } = this.getDateRange(period, from, to);
-
-    const [sales, expenses, saleItems, damageReports] = await Promise.all([
-      prisma.sale.findMany({
-        where: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } },
-        select: { grandTotal: true, discount: true, saleDate: true },
-      }),
-      prisma.expense.findMany({
-        where: { shopId, deletedAt: null, expenseDate: { gte: fromDate, lte: toDate } },
-        select: { amount: true, category: true },
-      }),
-      prisma.saleItem.findMany({
-        where: { sale: { shopId, status: 'COMPLETED', saleDate: { gte: fromDate, lte: toDate } } },
-        select: { quantity: true, costPrice: true, baseUnitsPerConfig: true },
-      }),
-      prisma.damageReport.findMany({
-        where: { shopId, status: 'APPROVED', decidedAt: { gte: fromDate, lte: toDate } },
-        select: { lossAmount: true },
-      }),
-    ]);
-
-    const totalRevenue = sales.reduce((s, sale) => s + sale.grandTotal, 0);
-    const totalDiscounts = sales.reduce((s, sale) => s + sale.discount, 0);
-    const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
-    const cogs = computeCogs(saleItems);
-    const totalStockLosses = damageReports.reduce((sum, report) => sum + (report.lossAmount || 0), 0);
-    const profit = computeProfitSummary(totalRevenue, cogs, totalExpenses, totalStockLosses);
-    const grossProfit = profit.grossProfit;
-    const netProfit = profit.netProfit;
-
-    return {
-      summary: {
-        totalRevenue,
-        totalDiscounts,
-        totalExpenses,
-        totalStockLosses,
-        cogs,
-        grossProfit,
-        netProfit,
-        estimatedProfit: netProfit,
-      },
-      expensesByCategory: this.groupByCategory(expenses),
-    };
+    return financialsService.getProfitForRange(shopId, fromDate, toDate);
   }
 
   async expensesReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
     const { fromDate, toDate } = this.getDateRange(period, from, to);
 
     const expenses = await prisma.expense.findMany({
-      where: { shopId, deletedAt: null, expenseDate: { gte: fromDate, lte: toDate } },
+      where: { shopId, deletedAt: null, approvalStatus: 'APPROVED', expenseDate: { gte: fromDate, lte: toDate } },
       include: { user: { select: { name: true } } },
       orderBy: { expenseDate: 'desc' },
     });
@@ -254,13 +213,40 @@ export class ReportService {
 
   async stockLossesReport(shopId: string, period: ReportPeriod = 'month', from?: string, to?: string) {
     const { fromDate, toDate } = this.getDateRange(period, from, to);
-    const rows = await prisma.damageReport.findMany({
-      where: { shopId, status: 'APPROVED', createdAt: { gte: fromDate, lte: toDate } },
-      orderBy: { createdAt: 'desc' },
-      take: 1000,
-    });
-    const totalLoss = Math.round(rows.reduce((sum, r) => sum + (r.lossAmount || 0), 0) * 100) / 100;
-    return { rows, summary: { totalLoss, count: rows.length } };
+    const [damages, adjustments] = await Promise.all([
+      prisma.damageReport.findMany({
+        where: { shopId, status: 'APPROVED', decidedAt: { gte: fromDate, lte: toDate } },
+        orderBy: { decidedAt: 'desc' },
+        take: 1000,
+      }),
+      prisma.stockAdjustment.findMany({
+        where: { shopId, createdAt: { gte: fromDate, lte: toDate }, quantityChange: { lt: 0 }, source: 'MANUAL' },
+        include: { product: { select: { name: true, costPrice: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 1000,
+      }),
+    ]);
+    const damageRows = damages.map((row) => ({
+      id: row.id,
+      productName: row.productName,
+      quantity: row.quantity,
+      damageType: row.damageType,
+      decision: row.decision,
+      lossAmount: row.lossAmount || 0,
+      createdAt: row.decidedAt ?? row.createdAt,
+    }));
+    const adjustmentRows = adjustments.map((row) => ({
+      id: row.id,
+      productName: row.product?.name ?? 'Bidhaa',
+      quantity: Math.abs(row.quantityChange),
+      damageType: 'STOCK_COUNT',
+      decision: 'WRITE_OFF',
+      lossAmount: Math.round(Math.abs(row.quantityChange) * (row.product?.costPrice || 0) * 100) / 100,
+      createdAt: row.createdAt,
+    }));
+    const rows = [...damageRows, ...adjustmentRows].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const profit = await financialsService.getProfitForRange(shopId, fromDate, toDate);
+    return { rows, summary: { totalLoss: profit.summary.totalStockLosses, count: rows.length } };
   }
 
   private getDateRange(period: ReportPeriod, from?: string, to?: string) {

@@ -740,6 +740,7 @@ export class InventoryService {
           productId,
           quantityChange: baseChange,
           reason: data.reason,
+          source: 'MANUAL',
           performedBy: userId,
           shopId,
         },
@@ -747,6 +748,19 @@ export class InventoryService {
 
       const after = await tx.product.findUnique({ where: { id: productId }, select: { stockQuantity: true } });
       const newQuantity = after?.stockQuantity ?? product.stockQuantity + baseChange;
+
+      await tx.stockMovement.create({
+        data: {
+          shopId,
+          productId,
+          type: 'ADJUSTMENT',
+          quantity: baseChange,
+          balanceAfter: newQuantity,
+          reference: data.reason || productId,
+          userId,
+          reason: data.reason,
+        },
+      });
 
       return {
         productId,

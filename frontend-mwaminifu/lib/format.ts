@@ -33,7 +33,7 @@ export function formatNumber(value: number): string {
 export function formatDate(iso?: string | null): string {
   if (!iso) return '-';
   try {
-    return new Date(iso).toLocaleDateString(dateLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
+    return new Date(iso).toLocaleDateString(dateLocale(), { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Africa/Dar_es_Salaam' });
   } catch {
     return '-';
   }
@@ -48,6 +48,7 @@ export function formatDateTime(iso?: string | null): string {
       day: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
+      timeZone: 'Africa/Dar_es_Salaam',
     });
   } catch {
     return '-';

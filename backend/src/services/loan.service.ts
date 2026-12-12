@@ -43,6 +43,7 @@ export class LoanService {
     interestRate?: number;
     dueDate?: string;
     notes?: string;
+    method?: string;
   }) {
     let lender = data.lender;
     let lenderContactId = data.lenderContactId || null;
@@ -55,6 +56,10 @@ export class LoanService {
     } else if (data.lender?.trim()) {
       const existing = await prisma.contact.findFirst({ where: { shopId, type: 'LENDER', name: { equals: data.lender.trim(), mode: 'insensitive' }, isArchived: false } });
       if (existing) lenderContactId = existing.id;
+    }
+    const loanMethod = (data.method || 'bank').toLowerCase();
+    if (!['cash', 'mpesa', 'mixx', 'bank'].includes(loanMethod)) {
+      throw { status: 422, code: 'VALIDATION_ERROR', message: 'Invalid loan account method' };
     }
     const loan = await prisma.$transaction(async (tx) => {
       const created = await tx.loan.create({
@@ -76,7 +81,7 @@ export class LoanService {
         data: {
           shopId,
           type: 'LOAN_DISBURSEMENT',
-          method: 'cash',
+          method: loanMethod,
           amount: Math.abs(data.amount),
           reference: created.id,
           userId,

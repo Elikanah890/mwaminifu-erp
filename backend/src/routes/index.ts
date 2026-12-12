@@ -113,6 +113,7 @@ router.get('/shifts/active', authMiddleware, requireAnyPermission(['shift:view',
 router.get('/shops/:shopId/shifts', authMiddleware, requireShopAccess(), requireRoles('BUSINESS_OWNER'), shiftController.listByShop.bind(shiftController));
 router.post('/shifts', authMiddleware, requireActiveSubscription(), requireBodyShopAccess(), requirePermission('shift:open'), shiftController.openShift.bind(shiftController));
 router.put('/shifts/:id/close', authMiddleware, requireActiveSubscription(), requireBodyShopAccess(), requirePermission('shift:close'), shiftController.closeShift.bind(shiftController));
+router.put('/shifts/:id/decision', authMiddleware, requireRoles('BUSINESS_OWNER'), shiftController.decideDiscrepancy.bind(shiftController));
 
 // ... rest of routes
 
@@ -181,16 +182,16 @@ router.post('/shops/:shopId/stock-counts/:id/reject', authMiddleware, requireSho
 
 // Purchase routes
 router.get('/shops/:shopId/purchases', authMiddleware, requireShopAccess(), requirePermission('purchases:view'), purchaseController.list.bind(purchaseController));
-router.post('/shops/:shopId/purchases', authMiddleware, requireShopAccess(), requirePermission('purchases:create'), validate(createPurchaseSchema), purchaseController.create.bind(purchaseController));
+router.post('/shops/:shopId/purchases', authMiddleware, requireShopAccess(), requireRoles('BUSINESS_OWNER'), validate(createPurchaseSchema), purchaseController.create.bind(purchaseController));
 router.get('/shops/:shopId/payables', authMiddleware, requireShopAccess(), requirePermission('finance:read'), purchaseController.payables.bind(purchaseController));
 router.get('/purchases/:id', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:view'), purchaseController.get.bind(purchaseController));
 router.get('/purchases/:id/returnable', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:view'), purchaseController.returnable.bind(purchaseController));
 router.post('/purchases/:id/return', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:approve'), validate(createSupplierReturnSchema), purchaseController.returnItems.bind(purchaseController));
 router.get('/shops/:shopId/supplier-returns', authMiddleware, requireShopAccess(), requirePermission('purchases:view'), purchaseController.listSupplierReturns.bind(purchaseController));
-router.post('/supplier-returns/:id/settle', authMiddleware, requirePermission('purchases:approve'), purchaseController.settleSupplierCredit.bind(purchaseController));
+router.post('/supplier-returns/:id/settle', authMiddleware, requireEntityAccess('supplier-return'), requirePermission('purchases:approve'), purchaseController.settleSupplierCredit.bind(purchaseController));
 router.put('/purchases/:id', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:create'), purchaseController.update.bind(purchaseController));
 router.post('/purchases/:id/receive', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:create'), validate(receivePurchaseSchema), purchaseController.receive.bind(purchaseController));
-router.post('/purchases/:id/pay', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:approve'), validate(purchasePaymentSchema), purchaseController.pay.bind(purchaseController));
+router.post('/purchases/:id/pay', authMiddleware, requireEntityAccess('purchase'), requireRoles('BUSINESS_OWNER'), validate(purchasePaymentSchema), purchaseController.pay.bind(purchaseController));
 router.put('/purchases/:id/cancel', authMiddleware, requireEntityAccess('purchase'), requirePermission('purchases:approve'), purchaseController.cancel.bind(purchaseController));
 
 // Stock management routes
@@ -204,6 +205,7 @@ router.get('/shops/:shopId/stock/valuation', authMiddleware, requireShopAccess()
 router.get('/shops/:shopId/cash', authMiddleware, requireShopAccess(), requirePermission('cash:read'), cashController.list.bind(cashController));
 router.get('/shops/:shopId/cash/summary', authMiddleware, requireShopAccess(), requirePermission('cash:read'), cashController.summary.bind(cashController));
 router.post('/shops/:shopId/cash', authMiddleware, requireShopAccess(), requirePermission('cash:write'), validate(cashTransactionSchema), cashController.record.bind(cashController));
+router.post('/shops/:shopId/cash/transfer', authMiddleware, requireShopAccess(), requireRoles('BUSINESS_OWNER'), cashController.transfer.bind(cashController));
 router.post('/shops/:shopId/cash/:id/reverse', authMiddleware, requireShopAccess(), requirePermission('cash:write'), validate(cashReversalSchema), cashController.reverse.bind(cashController));
 
 // Receivables routes
@@ -284,7 +286,7 @@ router.delete('/shops/:shopId/recurring-expenses/:id', authMiddleware, requireSh
 
 // Report routes
 router.get('/shops/:shopId/reports/sales', authMiddleware, requireShopAccess(), requirePermission('reports:sales'), reportController.sales.bind(reportController));
-router.get('/shops/:shopId/reports/inventory', authMiddleware, requireShopAccess(), requirePermission('reports:inventory'), reportController.inventory.bind(reportController));
+router.get('/shops/:shopId/reports/inventory', authMiddleware, requireShopAccess(), requireRoles('BUSINESS_OWNER'), reportController.inventory.bind(reportController));
 router.get('/shops/:shopId/reports/profit', authMiddleware, requireShopAccess(), requireOwnerOnly(), reportController.profit.bind(reportController));
 router.get('/shops/:shopId/reports/expenses', authMiddleware, requireShopAccess(), requireOwnerOnly(), reportController.expenses.bind(reportController));
 router.get('/shops/:shopId/reports/credit', authMiddleware, requireShopAccess(), requirePermission('reports:credit'), reportController.credit.bind(reportController));
@@ -303,10 +305,12 @@ const EXPORT_PERMISSIONS: Record<string, string> = {
   employees: 'reports:activity_log',
   'activity-log': 'reports:activity_log',
 };
-const OWNER_ONLY_EXPORTS = new Set(['profit', 'expenses', 'cashflow', 'general', 'finance', 'finance-overview']);
+const OWNER_ONLY_EXPORTS = new Set(['profit', 'expenses', 'cashflow', 'general', 'finance', 'finance-overview', 'inventory', 'valuation']);
 router.get(
   '/shops/:shopId/reports/:type/export',
   authMiddleware,
+  // The caller must own or work at :shopId — without this an account could
+  // export another shop's reports just by changing the shop ID in the URL.
   requireShopAccess(),
   (req, res, next) => {
     const type = String(req.params.type).toLowerCase();

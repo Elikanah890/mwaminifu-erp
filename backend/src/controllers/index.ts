@@ -502,7 +502,10 @@ export class CustomerController {
 export class ExpenseController {
   async list(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await expenseService.listExpenses(req.params.shopId, asQuery(req.query));
+      const result = await expenseService.listExpenses(req.params.shopId, {
+        ...asQuery<{ page?: number; limit?: number; category?: string; from?: string; to?: string; approvalStatus?: string; period?: string }>(req.query),
+        userId: req.user!.role === 'BUSINESS_OWNER' ? undefined : req.user!.userId,
+      });
       res.json({ success: true, data: result.expenses, pagination: { page: result.page, limit: result.limit, total: result.total }, timestamp: new Date().toISOString() });
     } catch (error) { next(error); }
   }

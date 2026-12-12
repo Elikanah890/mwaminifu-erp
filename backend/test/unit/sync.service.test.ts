@@ -34,6 +34,7 @@ describe('syncService.pushChanges — idempotency', () => {
 
     expect(mockPrisma.sale.create).toHaveBeenCalledTimes(1);
     expect(mockPrisma.stockAdjustment.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.stockAdjustment.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ source: 'SALE' }) }));
     expect(mockPrisma.product.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: { stockQuantity: { decrement: 2 } } })
     );
@@ -97,6 +98,7 @@ describe('syncService.pushChanges — idempotency', () => {
     expect(mockPrisma.product.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ stockQuantity: { increment: 5 } }) })
     );
+    expect(mockPrisma.stockAdjustment.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ source: 'MANUAL' }) }));
   });
 
   it('reads sync status', async () => {
